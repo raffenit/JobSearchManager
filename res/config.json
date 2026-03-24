@@ -1,0 +1,66 @@
+{
+  "project_name": "job_scraper",
+  "scrape_interval_minutes": 60,
+
+  "openai_api_key": "",
+
+  "reddit": {
+    "client_id": "",
+    "client_secret": "",
+    "user_agent": "DevMistral/1.0"
+  },
+
+  "boards": [
+    {
+      "board_name": "Indeed",
+      "api_key": "",
+      "auth_token": "",
+      "base_url": "https://api.indeed.com/"
+    },
+    {
+      "board_name": "LinkedIn",
+      "api_key": "",
+      "auth_token": "",
+      "base_url": "https://api.linkedin.com/v2/"
+    },
+    {
+      "board_name": "Dice",
+      "api_key": "",
+      "auth_token": "",
+      "base_url": "https://www.dice.com/"
+    },
+    {
+      "board_name": "Monster",
+      "api_key": "",
+      "auth_token": "",
+      "base_url": "https://api.monsterapi.ai"
+    },
+    {
+      "board_name": "ZipRecruiter",
+      "api_key": "",
+      "auth_token": "",
+      "base_url": "https://api.ziprecruiter.com/partner/v0/job"
+    }
+  ],
+
+  "job_searches": [],
+
+  "filters": {
+    "recent_within_hours": 24,
+    "max_applicants": 100,
+    "reddit_sentiment_threshold": 0.0,
+
+    "scam_keywords": ["no experience required", "Salary paid via wire transfer", "Bonus before tax"]
+  },
+
+  "output_paths": {
+    "csv_dir": "./data",
+    "csv_file_name": "new_jobs.csv",
+    "sentiment_csv_file": "company_sentiment.csv",
+    "cover_letter_dir": "./cover_letters"
+  },
+
+  "resume_path": "",
+  "linkedin_url": "",
+  "linktree_url": ""
+}
