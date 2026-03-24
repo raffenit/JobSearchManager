@@ -1,0 +1,9 @@
+# Ignore local secrets and tools
+res/config.json
+# Optional local overrides
+config.json
+# cache/scratch directories
+.jobboard_scraper_cache/
+.jobboard_scraper_output/
+__pycache__/
+*.pyc

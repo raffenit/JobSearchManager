@@ -1,0 +1,87 @@
+{
+  "project_name": "job_scraper",
+  "scrape_interval_minutes": 60,
+
+  "openai_api_key": "<replace-with-your-openai-key>",
+
+  "reddit": {
+    "client_id": "<replace-with-reddit-client-id>",
+    "client_secret": "<replace-with-reddit-client-secret>",
+    "user_agent": "DevMistral/1.0"
+  },
+
+  "boards": [
+    {
+      "board_name": "Indeed",
+      "api_key": "<replace-with-your-indeed-api-key>",
+      "auth_token": "<replace-with-your-indeed-auth-token>",
+      "base_url": "https://api.indeed.com/"
+    },
+    {
+      "board_name": "LinkedIn",
+      "api_key": "<replace-with-your-linkedin-api-key>",
+      "auth_token": "<replace-with-your-linkedin-auth-token>",
+      "base_url": "https://api.linkedin.com/v2/"
+    },
+    {
+      "board_name": "Dice",
+      "api_key": "<replace-with-your-dice-api-key>",
+      "auth_token": "<replace-with-your-dice-auth-token>",
+      "base_url": "https://www.dice.com/"
+    },
+    {
+      "board_name": "Monster",
+      "api_key": "<replace-with-your-monster-api-key>",
+      "auth_token": "<replace-with-your-monster-auth-token>",
+      "base_url": "https://api.monsterapi.ai"
+    },
+    {
+      "board_name": "ZipRecruiter",
+      "api_key": "<replace-with-your-ziprecruiter-api-key>",
+      "auth_token": "<replace-with-your-ziprecruiter-auth-token>",
+      "base_url": "https://api.ziprecruiter.com/partner/v0/job"
+    }
+  ],
+
+  "job_searches": [
+    {
+      "board": "Indeed",
+      "search_params": { "keywords": "data+scientist", "location": "Dallas,+TX" }
+    },
+    {
+      "board": "LinkedIn",
+      "search_params": { "keywords": "data+scientist", "location": "Dallas,+TX" }
+    },
+    {
+      "board": "Dice",
+      "search_params": { "keywords": "data+scientist", "location": "Dallas,+TX" }
+    },
+    {
+      "board": "Monster",
+      "search_params": { "keywords": "data+scientist", "location": "Dallas,+TX" }
+    },
+    {
+      "board": "ZipRecruiter",
+      "search_params": { "keywords": "data+scientist", "location": "Dallas,+TX" }
+    }
+  ],
+
+  "filters": {
+    "recent_within_hours": 24,
+    "max_applicants": 100,
+    "reddit_sentiment_threshold": 0.0,
+
+    "scam_keywords": ["no experience required", "Salary paid via wire transfer", "Bonus before tax"]
+  },
+
+  "output_paths": {
+    "csv_dir": "./data",
+    "csv_file_name": "new_jobs.csv",
+    "sentiment_csv_file": "company_sentiment.csv",
+    "cover_letter_dir": "./cover_letters"
+  },
+
+  "resume_path": "",
+  "linkedin_url": "",
+  "linktree_url": ""
+}
