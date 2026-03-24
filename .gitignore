@@ -1,5 +1,6 @@
 # Ignore local secrets and tools
 res/config.json
+res/config.example.json
 # Optional local overrides
 config.json
 # cache/scratch directories
