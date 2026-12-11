@@ -1,0 +1,89 @@
+"""Tracked-org watchlist: organizations (staffing agencies, recruiters,
+career centers, target employers) whose people we always ingest mail from,
+and whose own career sites we can poll for openings."""
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlmodel import Session, select
+
+from app.db import get_session
+from app.models import TrackedOrg, TrackedOrgCreate, TrackedOrgRead, TrackedOrgUpdate
+from app.services.gmail.rules import normalize_domain
+from app.services.jobsources.registry import detect_adapter
+
+router = APIRouter(prefix="/tracked-orgs", tags=["tracked-orgs"])
+
+
+def _validate_careers_url(url: str | None) -> str | None:
+    if url is None:
+        return None
+    url = url.strip()
+    if not url:
+        return None
+    if detect_adapter(url) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "unsupported careers platform — supported: Workday "
+                "(*.myworkdayjobs.com), Greenhouse, Lever, Ashby, SmartRecruiters"
+            ),
+        )
+    return url
+
+
+@router.get("", response_model=list[TrackedOrgRead])
+def list_tracked_orgs(session: Session = Depends(get_session)) -> list[TrackedOrg]:
+    return list(session.exec(select(TrackedOrg).order_by(TrackedOrg.name)).all())
+
+
+@router.post("", response_model=TrackedOrgRead, status_code=201)
+def create_tracked_org(
+    payload: TrackedOrgCreate, session: Session = Depends(get_session)
+) -> TrackedOrg:
+    name = payload.name.strip()
+    domain = normalize_domain(payload.domain)
+    careers_url = _validate_careers_url(payload.careers_url)
+    if not name:
+        raise HTTPException(status_code=422, detail="name is required")
+    if "." not in domain or len(domain) < 4:
+        raise HTTPException(status_code=422, detail=f"invalid domain: {payload.domain!r}")
+    existing = session.exec(select(TrackedOrg).where(TrackedOrg.domain == domain)).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail=f"{domain} is already tracked")
+    org = TrackedOrg(name=name, domain=domain, careers_url=careers_url)
+    session.add(org)
+    session.commit()
+    session.refresh(org)
+    return org
+
+
+@router.patch("/{org_id}", response_model=TrackedOrgRead)
+def update_tracked_org(
+    org_id: int,
+    payload: TrackedOrgUpdate,
+    session: Session = Depends(get_session),
+) -> TrackedOrg:
+    org = session.get(TrackedOrg, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Tracked org not found")
+    data = payload.model_dump(exclude_unset=True)
+    if "careers_url" in data:
+        data["careers_url"] = _validate_careers_url(data["careers_url"])
+    for field, value in data.items():
+        if field == "name" and isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise HTTPException(status_code=422, detail="name cannot be empty")
+        setattr(org, field, value)
+    session.add(org)
+    session.commit()
+    session.refresh(org)
+    return org
+
+
+@router.delete("/{org_id}", status_code=204)
+def delete_tracked_org(org_id: int, session: Session = Depends(get_session)) -> None:
+    org = session.get(TrackedOrg, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Tracked org not found")
+    session.delete(org)
+    session.commit()

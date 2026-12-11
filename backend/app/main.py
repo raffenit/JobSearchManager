@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import applications, gmail, threads
+from app.api import applications, gmail, listings, profile, threads, tracked_orgs
 from app.db import init_db
 from app.scheduler import start_scheduler, stop_scheduler
 
@@ -43,6 +43,9 @@ if _cors_origins:
 app.include_router(applications.router, prefix="/api")
 app.include_router(threads.router, prefix="/api")
 app.include_router(gmail.router, prefix="/api")
+app.include_router(tracked_orgs.router, prefix="/api")
+app.include_router(listings.router, prefix="/api")
+app.include_router(profile.router, prefix="/api")
 
 
 @app.get("/api/health")
