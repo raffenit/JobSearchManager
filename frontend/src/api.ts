@@ -134,6 +134,9 @@ export const api = {
       { method: 'POST' },
     ),
   scoreListings: () => request<{ scored: number; total: number }>('/listings/score', { method: 'POST' }),
+  enrichListings: () => request<{ started: boolean }>('/listings/enrich', { method: 'POST' }),
+  enrichStatus: () =>
+    request<{ running: boolean; done: number; total: number; errors: number }>('/listings/enrich/status'),
   saveListing: (id: number) =>
     request<Application>(`/listings/${id}/save`, { method: 'POST' }),
   dismissListing: (id: number) =>

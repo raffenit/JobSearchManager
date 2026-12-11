@@ -52,9 +52,15 @@ export function StageBadge({ stage }: { stage: ApplicationStage }) {
   )
 }
 
-export function SourceBadge({ source }: { source: string }) {
+export function SourceBadge({ source, subtle = false }: { source: string; subtle?: boolean }) {
   return (
-    <span className="rounded-full bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
+    <span
+      className={
+        subtle
+          ? 'rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-500'
+          : 'rounded-full bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300'
+      }
+    >
       {SOURCE_LABELS[source] ?? source}
     </span>
   )

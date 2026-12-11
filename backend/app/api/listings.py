@@ -1,5 +1,7 @@
 """Job listings API — read feed, status actions, manual poll/score."""
 
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
@@ -15,10 +17,15 @@ from app.models import (
     UserProfile,
     utcnow,
 )
+from app.services.jobsources.fetch_page import fetch_posting_text
 from app.services.jobsources.poller import PollStats, poll_all
 from app.services.jobsources.scoring import match_score
 
 router = APIRouter(prefix="/listings", tags=["listings"])
+
+# In-memory state for the background description-enrichment job.
+_enrich_state: dict = {"running": False, "done": 0, "total": 0, "errors": 0}
+_enrich_lock = threading.Lock()
 
 
 @router.get("", response_model=list[JobListingRead])
@@ -67,6 +74,55 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
             scored += 1
     session.commit()
     return {"scored": scored, "total": len(listings)}
+
+
+@router.post("/enrich")
+def enrich_listings() -> dict:
+    """Fetch descriptions + scores for listings missing them, in background."""
+    with _enrich_lock:
+        if _enrich_state["running"]:
+            return {"started": False, "reason": "already running", **_enrich_state}
+        _enrich_state.update(running=True, done=0, total=0, errors=0)
+    threading.Thread(target=_enrich_worker, daemon=True).start()
+    return {"started": True}
+
+
+@router.get("/enrich/status")
+def enrich_status() -> dict:
+    return dict(_enrich_state)
+
+
+def _enrich_worker() -> None:
+    from app.db import engine
+
+    try:
+        with Session(engine) as session:
+            profile = session.exec(select(UserProfile)).first()
+            resume_text = profile.resume_text if profile else None
+            listings = session.exec(
+                select(JobListing).where(
+                    JobListing.description.is_(None),
+                    JobListing.url.is_not(None),
+                )
+            ).all()
+            _enrich_state["total"] = len(listings)
+            for listing in listings:
+                try:
+                    text = fetch_posting_text(listing.url)
+                    if text:
+                        listing.description = text[:20000]
+                    if text and resume_text:
+                        listing.match_score = match_score(text, resume_text)
+                    session.add(listing)
+                except Exception:
+                    _enrich_state["errors"] += 1
+                _enrich_state["done"] += 1
+                if _enrich_state["done"] % 10 == 0:
+                    session.commit()
+            session.commit()
+    finally:
+        with _enrich_lock:
+            _enrich_state["running"] = False
 
 
 @router.post("/{listing_id}/save", response_model=Application, status_code=201)

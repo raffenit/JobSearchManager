@@ -84,6 +84,16 @@ def upsert_listing(
     existing.location = posting.location or existing.location
     if posting.description and not existing.description:
         existing.description = posting.description
+    # Canonical URLs can change when adapters fix their format; refresh unless
+    # another listing already owns the new URL.
+    if posting.url != existing.url:
+        clash = session.exec(
+            select(JobListing).where(
+                JobListing.url == posting.url, JobListing.id != existing.id
+            )
+        ).first()
+        if clash is None:
+            existing.url = posting.url
     existing.last_seen_at = now
     return existing, False
 

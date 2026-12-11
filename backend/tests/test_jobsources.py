@@ -78,7 +78,33 @@ class TestWorkdayAdapter:
         p = postings[0]
         assert p.title == "Software Engineer"
         assert p.location == "Dallas, TX"
-        assert p.url.endswith("/job/Dallas-EEUU/Software-Engineer_R123")
+        assert p.url == (
+            "https://acme.wd5.myworkdayjobs.com/en-US/Careers"
+            "/job/Dallas-EEUU/Software-Engineer_R123"
+        )
+
+    def test_fetch_url_without_locale_defaults_en_us(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "POST",
+                    "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs",
+                ): {
+                    "jobPostings": [
+                        {
+                            "title": "SWE",
+                            "externalPath": "/job/X/SWE_R1",
+                        }
+                    ]
+                }
+            }
+        )
+        postings = WORKDAY.fetch(
+            "https://acme.wd5.myworkdayjobs.com/Careers", client=client
+        )
+        assert postings[0].url == (
+            "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/X/SWE_R1"
+        )
 
 
 class TestGreenhouseAdapter:

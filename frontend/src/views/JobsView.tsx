@@ -30,6 +30,7 @@ export function JobsView() {
   const [loading, setLoading] = useState(true)
   const [polling, setPolling] = useState(false)
   const [scoring, setScoring] = useState(false)
+  const [enriching, setEnriching] = useState<{ done: number; total: number } | null>(null)
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -85,6 +86,36 @@ export function JobsView() {
     }
   }
 
+  // Poll enrich progress while a backfill is running.
+  useEffect(() => {
+    if (!enriching) return
+    const timer = setInterval(async () => {
+      try {
+        const s = await api.enrichStatus()
+        setEnriching({ done: s.done, total: s.total })
+        if (!s.running) {
+          setEnriching(null)
+          setNotice(`Enriched ${s.done} listings`)
+          await load()
+        }
+      } catch {
+        setEnriching(null)
+      }
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [enriching !== null]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const enrich = async () => {
+    setError(null)
+    try {
+      const result = await api.enrichListings()
+      if (result.started) setEnriching({ done: 0, total: 0 })
+      else setNotice('Enrichment already running')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Enrich failed')
+    }
+  }
+
   const act = async (id: number, action: 'save' | 'dismiss') => {
     setPendingId(id)
     setError(null)
@@ -116,6 +147,13 @@ export function JobsView() {
             className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
           >
             {scoring ? 'Scoring…' : 'Rescore'}
+          </button>
+          <button
+            onClick={() => void enrich()}
+            disabled={enriching !== null}
+            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {enriching ? `Enriching ${enriching.done}/${enriching.total}…` : 'Fetch descriptions'}
           </button>
           <button
             onClick={() => void poll()}
@@ -183,8 +221,9 @@ function ListingRow({
 }) {
   return (
     <li className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-      <div className="flex items-center gap-2">
-        <SourceBadge source={listing.source} />
+      <div className="flex items-baseline gap-2">
+        <span className="text-base font-semibold text-neutral-100">{listing.company}</span>
+        <SourceBadge source={listing.source} subtle />
         {listing.match_score != null && (
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${scoreStyle(listing.match_score)}`}
@@ -193,14 +232,13 @@ function ListingRow({
             {listing.match_score}% match
           </span>
         )}
-        <span className="text-xs text-neutral-500">{listing.company}</span>
         <span className="ml-auto text-xs text-neutral-500">seen {timeAgo(listing.last_seen_at)}</span>
       </div>
       <a
         href={listing.url}
         target="_blank"
         rel="noreferrer"
-        className="mt-2 block text-sm font-medium text-sky-300 hover:text-sky-200"
+        className="mt-1 block text-sm text-sky-300 hover:text-sky-200"
       >
         {listing.title}
       </a>
