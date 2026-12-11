@@ -184,6 +184,16 @@ function ThreadRow({
             {linkedApp ? `${linkedApp.company} — ${linkedApp.role}` : `app #${thread.application_id}`}
           </span>
         )}
+        {!thread.needs_review && (
+          <button
+            onClick={() => void submitReview('junk')}
+            disabled={reviewing}
+            title="Hide this thread and label it junk for classifier training"
+            className="rounded-md px-2 py-0.5 text-xs text-neutral-500 hover:bg-red-950 hover:text-red-300 disabled:opacity-50"
+          >
+            {reviewing ? 'Saving…' : 'Junk'}
+          </button>
+        )}
         <span className="ml-auto text-xs text-neutral-500">{timeAgo(thread.last_message_at)}</span>
       </div>
       {thread.needs_review && (
