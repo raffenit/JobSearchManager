@@ -88,7 +88,23 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     r"\b(newsletter|digest|webinar|whitepaper|case study|unsubscribe|survey|"
     r"view in browser|this week (?:in|on)|monthly recap|product update|release notes|"
     r"invoice|receipt|order (confirm|update|shipped)|shipping|delivery update|"
-    r"% off|\bsale\b|clearance|promo code)\b",
+    r"% off|\bsale\b|clearance|promo code|"
+    # Job-alert lifecycle mail (LinkedIn "keep receiving alerts?",
+    # expiry warnings) — about alerts, not actual postings.
+    r"continue receiving job alerts|haven't checked (?:this|your) job alert|"
+    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b",
+    re.IGNORECASE,
+)
+
+# Calendar/meeting mail prefix ("Invitation:", "Accepted:") — ambiguous
+# for unclassified senders: could be a recruiter's interview invite or a
+# personal event. job_score caps these at review-queue level rather than
+# penalizing, since interview scheduling is useful signal when it IS
+# job-related. ATS/company/watched senders are unaffected. Separate regex
+# because these end in non-word chars and anchor to the subject start.
+_NEGATIVE_SUBJECT_PREFIX_RE = re.compile(
+    r"^(?:updated )?invitation:|^(?:accepted|declined|tentatively accepted|"
+    r"canceled|cancelled):",
     re.IGNORECASE,
 )
 
@@ -148,10 +164,20 @@ def job_score(
     elif _JOB_KEYWORD_RE.search(snippet):
         score += _SNIPPET_KEYWORD_SCORE
     local = _sender_local_part(from_header).lower()
-    if any(part in local for part in _RECRUITER_LOCAL_PARTS):
+    # Token match, not substring: "jobalerts-noreply" must not count as a
+    # recruiter local just because it contains "job". Allow short suffixes
+    # so careers@/recruiting@/hiring-manager@ still match.
+    local_tokens = [t for t in re.split(r"[^a-z0-9]+", local) if t]
+    if any(
+        token == part or (token.startswith(part) and len(token) - len(part) <= 3)
+        for token in local_tokens
+        for part in _RECRUITER_LOCAL_PARTS
+    ):
         score += _RECRUITER_LOCAL_SCORE
     if _NEGATIVE_SUBJECT_RE.search(subject):
         score -= _NEGATIVE_SUBJECT_PENALTY
+    if _NEGATIVE_SUBJECT_PREFIX_RE.search(subject) and source == MailSource.OTHER:
+        score = min(score, JOB_SCORE_THRESHOLD - 1)
     # Bulk penalty only applies to unclassified senders — ATS/board mail
     # legitimately carries List-Unsubscribe and must not be penalized for it.
     if is_bulk and source == MailSource.OTHER:

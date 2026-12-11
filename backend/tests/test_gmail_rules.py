@@ -1,7 +1,9 @@
 from app.models import MailSource
 from app.services.gmail.rules import (
+    JOB_SCORE_THRESHOLD,
     classify_sender,
     is_job_related,
+    job_score,
     normalize_company_name,
     normalize_domain,
     sender_domain_labels,
@@ -69,9 +71,16 @@ class TestIsJobRelated:
             "Learning Spotlight: Human Skills Are Your Career Advantage",
             "Build the Skills that Help You Adapt",
         )
+        # Job-alert lifecycle mail is about alerts, not postings.
+        assert not is_job_related(
+            "jobalerts-noreply@linkedin.com",
+            "Rachael, want to continue receiving job alerts for Artificial "
+            "Intelligence Engineer in United States?",
+            "We noticed you haven't checked this job alert in over 90 days.",
+        )
         # A real LinkedIn job alert still passes via subject keywords.
         assert is_job_related(
-            "messages-noreply@linkedin.com",
+            "jobalerts-noreply@linkedin.com",
             "Software Engineer jobs in Dallas, TX",
             "",
         )
@@ -92,6 +101,30 @@ class TestIsJobRelated:
         # "job offer" phrasing still passes through the "job" keyword.
         assert is_job_related(
             "recruiter@gmail.com", "We'd like to extend a job offer", ""
+        )
+
+    def test_calendar_invite_mail_needs_review(self) -> None:
+        # "Interview" in a calendar invite is ambiguous for unknown
+        # senders — capped into the review queue, not auto-accepted.
+        assert (
+            job_score(
+                "jaffenitcollections@gmail.com",
+                "Invitation: Joan's Michael Jackson Interview at _______ arrive "
+                "6:30 @ Mon Sep 28, 2026 6pm - 9pm (CDT) (Rachael Hudson)",
+                "Joan's Michael Jackson Interview — Join with Google Meet",
+            )
+            == JOB_SCORE_THRESHOLD - 1
+        )
+        # A recruiter subject without the calendar prefix still passes.
+        assert is_job_related(
+            "recruiter@gmail.com", "Invitation to interview — next steps", ""
+        )
+        # Calendar invites from company/ATS domains are kept — an onsite
+        # interview invite is useful pipeline signal.
+        assert is_job_related(
+            "interviews@acme.greenhouse.io",
+            "Invitation: Onsite interview — Acme",
+            "",
         )
 
     def test_watched_domain_always_related(self) -> None:
