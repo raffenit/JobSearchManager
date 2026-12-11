@@ -1,6 +1,7 @@
 export type ApplicationStage =
   | 'saved'
   | 'applied'
+  | 'active'
   | 'screen'
   | 'interview'
   | 'offer'

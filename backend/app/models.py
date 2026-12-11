@@ -20,6 +20,9 @@ def utcnow() -> datetime:
 class ApplicationStage(str, Enum):
     SAVED = "saved"
     APPLIED = "applied"
+    # Staffing-only stage: the agency relationship is engaged (they're
+    # working roles for you) — "applied" doesn't describe it.
+    ACTIVE = "active"
     SCREEN = "screen"
     INTERVIEW = "interview"
     OFFER = "offer"

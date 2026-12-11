@@ -3,6 +3,7 @@ import type { ApplicationStage, MailSource } from '../types'
 const STAGE_LABELS: Record<ApplicationStage, string> = {
   saved: 'Saved',
   applied: 'Applied',
+  active: 'Active',
   screen: 'Screen',
   interview: 'Interview',
   offer: 'Offer',
@@ -13,6 +14,18 @@ const STAGE_LABELS: Record<ApplicationStage, string> = {
 const STAGE_ORDER: ApplicationStage[] = [
   'saved',
   'applied',
+  'screen',
+  'interview',
+  'offer',
+  'rejected',
+  'withdrawn',
+]
+
+// Staffing engagements don't "apply" — an engaged agency relationship is
+// Active. Same board otherwise.
+const STAFFING_STAGE_ORDER: ApplicationStage[] = [
+  'saved',
+  'active',
   'screen',
   'interview',
   'offer',
@@ -47,5 +60,5 @@ export function SourceBadge({ source }: { source: string }) {
   )
 }
 
-export { STAGE_LABELS, STAGE_ORDER }
+export { STAGE_LABELS, STAGE_ORDER, STAFFING_STAGE_ORDER }
 export type { MailSource }

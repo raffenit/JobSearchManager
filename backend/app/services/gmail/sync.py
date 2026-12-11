@@ -13,6 +13,7 @@ from sqlmodel import Session, select
 from app.models import (
     Application,
     ApplicationKind,
+    ApplicationStage,
     BlockedSender,
     JobSource,
     MailSource,
@@ -279,6 +280,8 @@ def _ensure_staffing_application(session: Session, org: TrackedOrg) -> int:
         role="Staffing",
         source=JobSource.DIRECT,
         kind=ApplicationKind.STAFFING,
+        # Inbound agency mail means the relationship is already engaged.
+        stage=ApplicationStage.ACTIVE,
     )
     session.add(app)
     session.flush()

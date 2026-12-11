@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ApplicationInput } from '../api'
 import type { Application, ApplicationKind, ApplicationStage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER } from '../components/badges'
+import { STAGE_LABELS, STAGE_ORDER, STAFFING_STAGE_ORDER } from '../components/badges'
 
 interface PipelineViewProps {
   applications: Application[]
@@ -29,6 +29,7 @@ export function PipelineView({
   addLabel = 'Track application',
 }: PipelineViewProps) {
   const visible = kind ? applications.filter((a) => a.kind === kind) : applications
+  const stageOrder = kind === 'staffing' ? STAFFING_STAGE_ORDER : STAGE_ORDER
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
@@ -113,7 +114,7 @@ export function PipelineView({
       )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {STAGE_ORDER.map((stage) => {
+        {stageOrder.map((stage) => {
           const items = visible.filter((a) => a.stage === stage)
           return (
             <section key={stage} className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-3">
@@ -158,7 +159,7 @@ export function PipelineView({
                         onChange={(e) => void run(app.id, () => onStageChange(app.id, e.target.value as ApplicationStage))}
                         className="flex-1 rounded-md bg-neutral-900 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-50"
                       >
-                        {STAGE_ORDER.map((s) => (
+                        {stageOrder.map((s) => (
                           <option key={s} value={s}>{STAGE_LABELS[s]}</option>
                         ))}
                       </select>

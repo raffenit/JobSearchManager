@@ -72,6 +72,12 @@ def _migrate_sqlite(engine) -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+        # Staffing engagements that were auto-seeded at APPLIED move to the
+        # staffing-specific ACTIVE stage (idempotent).
+        conn.exec_driver_sql(
+            "UPDATE application SET stage='ACTIVE' "
+            "WHERE kind='STAFFING' AND stage='APPLIED'"
+        )
         conn.commit()
 
 
