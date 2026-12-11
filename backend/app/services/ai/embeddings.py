@@ -69,10 +69,20 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     last_error: Exception | None = None
     for provider in providers:
         try:
-            # Chunk conservatively — some providers cap batch size.
+            # Chunk by character budget — providers cap tokens per request,
+            # and ~50k chars stays well under typical embedding limits.
             out: list[list[float]] = []
-            for i in range(0, len(texts), 64):
-                out.extend(_embed_once(provider, texts[i : i + 64]))
+            batch: list[str] = []
+            batch_chars = 0
+            for text in texts:
+                clipped = text[:8000]
+                if batch and batch_chars + len(clipped) > 50_000:
+                    out.extend(_embed_once(provider, batch))
+                    batch, batch_chars = [], 0
+                batch.append(clipped)
+                batch_chars += len(clipped)
+            if batch:
+                out.extend(_embed_once(provider, batch))
             return out
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             log.warning("embeddings provider %s failed: %s", provider.name, exc)
@@ -98,8 +108,11 @@ def similarity_scores(reference: str, texts: list[str]) -> list[float] | None:
     """
     if not texts:
         return []
+    # Truncate — embedding models cap input tokens; ~8k chars is safely
+    # inside limits for job descriptions and resumes alike.
+    all_texts = [reference[:8000], *[t[:8000] for t in texts]]
     try:
-        vectors = embed_texts([reference, *texts])
+        vectors = embed_texts(all_texts)
     except Exception as exc:
         log.warning("embedding similarity failed: %s", exc)
         return None
