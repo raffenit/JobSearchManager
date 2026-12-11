@@ -20,6 +20,11 @@ services:
       GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-}
       GMAIL_SYNC_ENABLED: ${GMAIL_SYNC_ENABLED:-true}
       GMAIL_SYNC_INTERVAL_MINUTES: ${GMAIL_SYNC_INTERVAL_MINUTES:-15}
+      # LLM provider chain (JSON list, see .env.example)
+      LLM_PROVIDERS: ${LLM_PROVIDERS:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
     volumes:
       - ./data:/data
     networks:

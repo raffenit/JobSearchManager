@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.services.jobsources.base import JobPosting, get_json, make_client
+from app.services.jobsources.htmltext import html_to_text
 
 
 class LeverAdapter:
@@ -50,9 +51,40 @@ class LeverAdapter:
                         if isinstance(created_ms, (int, float))
                         else None
                     ),
+                    description=_posting_text(job),
                 )
             )
         return postings
+
+    def describe(
+        self,
+        careers_url: str,
+        posting: JobPosting,
+        client: httpx.Client | None = None,
+    ) -> str | None:
+        """Full posting body via the per-posting endpoint."""
+        company = self._company(careers_url)
+        endpoint = f"https://api.lever.co/v0/postings/{company}/{posting.external_id}"
+        owns = client is None
+        client = client or make_client()
+        try:
+            data = get_json(client, endpoint)
+        finally:
+            if owns:
+                client.close()
+        if not isinstance(data, dict):
+            return None
+        return _posting_text(data) or None
+
+
+def _posting_text(job: dict[str, Any]) -> str | None:
+    """Lever embeds `description` + `lists[].content` as HTML in list payloads."""
+    parts = [html_to_text(job.get("description"))]
+    for section in job.get("lists") or []:
+        if isinstance(section, dict):
+            parts.append(html_to_text(section.get("content")))
+    text = "\n\n".join(p for p in parts if p)
+    return text or None
 
 
 ADAPTER = LeverAdapter()

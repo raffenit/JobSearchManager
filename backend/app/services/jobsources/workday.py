@@ -14,6 +14,7 @@ from app.services.jobsources.base import (
     make_client,
     post_json,
 )
+from app.services.jobsources.htmltext import html_to_text
 
 _PAGE_SIZE = 20
 
@@ -75,6 +76,34 @@ class WorkdayAdapter:
         finally:
             if owns:
                 client.close()
+
+    def describe(
+        self,
+        careers_url: str,
+        posting: JobPosting,
+        client: httpx.Client | None = None,
+    ) -> str | None:
+        """Full posting body via the per-posting CXS endpoint.
+
+        `posting.external_id` is the externalPath (e.g.
+        "/job/Dallas-EEUU/Software-Engineer_R123"); the detail endpoint is
+        the same CXS base with that path appended.
+        """
+        tenant, site = self._tenant_and_site(careers_url)
+        host = urlparse(careers_url).netloc
+        path = posting.external_id if posting.external_id.startswith("/") else f"/{posting.external_id}"
+        endpoint = f"https://{host}/wday/cxs/{tenant}/{site}{path}"
+        owns = client is None
+        client = client or make_client()
+        try:
+            response = client.get(endpoint)
+            response.raise_for_status()
+            data = response.json()
+        finally:
+            if owns:
+                client.close()
+        info = (data.get("jobPostingInfo") or {})
+        return html_to_text(info.get("jobDescription")) or None
 
 
 ADAPTER = WorkdayAdapter()

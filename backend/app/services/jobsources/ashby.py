@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.services.jobsources.base import JobPosting, get_json, make_client
+from app.services.jobsources.htmltext import html_to_text
 
 
 class AshbyAdapter:
@@ -47,9 +48,18 @@ class AshbyAdapter:
                     url=url,
                     location=job.get("locationName") or job.get("location"),
                     posted_at=_parse_dt(job.get("publishedAt")),
+                    description=_job_text(job),
                 )
             )
         return postings
+
+
+def _job_text(job: dict[str, Any]) -> str | None:
+    """Ashby list payloads carry descriptionPlain / descriptionHtml."""
+    plain = job.get("descriptionPlain")
+    if isinstance(plain, str) and plain.strip():
+        return plain.strip()
+    return html_to_text(job.get("descriptionHtml")) or None
 
 
 def _parse_dt(value: Any) -> datetime | None:

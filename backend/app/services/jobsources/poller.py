@@ -49,8 +49,8 @@ class PollStats:
 
 def upsert_listing(
     session: Session, org: TrackedOrg, source: str, posting: JobPosting
-) -> bool:
-    """Insert or refresh a listing. Returns True when newly created."""
+) -> tuple[JobListing, bool]:
+    """Insert or refresh a listing. Returns (listing, created)."""
     existing = session.exec(
         select(JobListing).where(
             JobListing.source == source,
@@ -64,26 +64,64 @@ def upsert_listing(
             select(JobListing).where(JobListing.url == posting.url)
         ).first()
     if existing is None:
-        session.add(
-            JobListing(
-                source=source,
-                external_id=posting.external_id,
-                title=posting.title,
-                company=org.name,
-                url=posting.url,
-                location=posting.location,
-                description=(posting.description or None),
-                tracked_org_id=org.id,
-                status=ListingStatus.NEW,
-                first_seen_at=now,
-                last_seen_at=now,
-            )
+        listing = JobListing(
+            source=source,
+            external_id=posting.external_id,
+            title=posting.title,
+            company=org.name,
+            url=posting.url,
+            location=posting.location,
+            description=(posting.description or None),
+            tracked_org_id=org.id,
+            status=ListingStatus.NEW,
+            first_seen_at=now,
+            last_seen_at=now,
         )
-        return True
+        session.add(listing)
+        return listing, True
     existing.title = posting.title
     existing.location = posting.location or existing.location
+    if posting.description and not existing.description:
+        existing.description = posting.description
     existing.last_seen_at = now
-    return False
+    return existing, False
+
+
+# Per-org cap on detail fetches per poll — new listings always get one,
+# plus a bounded backfill for older rows still missing a description.
+MAX_DESCRIBE_PER_ORG = 20
+
+
+def _maybe_describe(
+    session: Session,
+    org: TrackedOrg,
+    adapter: object,
+    posting: JobPosting,
+    listing: JobListing,
+    created: bool,
+    budget: list[int],
+    client: httpx.Client,
+) -> None:
+    """Fetch a posting's full description when the adapter supports it.
+
+    New listings always qualify; existing rows only while they lack a
+    description and the per-poll backfill budget lasts.
+    """
+    describe = getattr(adapter, "describe", None)
+    if describe is None:
+        return
+    if not created and (listing.description or budget[0] <= 0):
+        return
+    try:
+        text = describe(org.careers_url, posting, client=client)
+    except Exception as exc:
+        log.warning("describe failed for %s/%s: %s", org.name, posting.external_id, exc)
+        return
+    if not created:
+        budget[0] -= 1
+    if text:
+        listing.description = text
+        session.add(listing)
 
 
 def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = None) -> OrgPollStats:
@@ -107,8 +145,11 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
         if owns:
             client.close()
     stats.fetched = len(postings)
+    budget = [MAX_DESCRIBE_PER_ORG]
     for posting in postings:
-        if upsert_listing(session, org, adapter.name, posting):
+        listing, created = upsert_listing(session, org, adapter.name, posting)
+        _maybe_describe(session, org, adapter, posting, listing, created, budget, client)
+        if created:
             stats.new += 1
         else:
             stats.updated += 1

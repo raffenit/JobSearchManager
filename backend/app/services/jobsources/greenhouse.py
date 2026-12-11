@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.services.jobsources.base import JobPosting, get_json, make_client
+from app.services.jobsources.htmltext import html_to_text
 
 _PAGE_SIZE = 100
 
@@ -47,6 +48,26 @@ class GreenhouseAdapter:
         finally:
             if owns:
                 client.close()
+
+    def describe(
+        self,
+        careers_url: str,
+        posting: JobPosting,
+        client: httpx.Client | None = None,
+    ) -> str | None:
+        """Full posting body via the per-job endpoint (`content` HTML)."""
+        token = self._token(careers_url)
+        endpoint = (
+            f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs/{posting.external_id}"
+        )
+        owns = client is None
+        client = client or make_client()
+        try:
+            data = get_json(client, endpoint)
+        finally:
+            if owns:
+                client.close()
+        return html_to_text(data.get("content")) or None
 
     @staticmethod
     def _to_posting(job: dict[str, Any]) -> JobPosting | None:

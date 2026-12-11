@@ -183,10 +183,13 @@ class TestPoller:
         posting = JobPosting(
             external_id="e1", title="Eng", url="https://x/jobs/1", location="Dallas"
         )
-        assert poller.upsert_listing(session, org, "workday", posting) is True
+        listing, created = poller.upsert_listing(session, org, "workday", posting)
+        assert created is True
         session.commit()
-        assert poller.upsert_listing(session, org, "workday", posting) is False
+        listing, created = poller.upsert_listing(session, org, "workday", posting)
+        assert created is False
         session.commit()
+        assert listing.id is not None
 
         rows = session.exec(select(JobListing)).all()
         assert len(rows) == 1
@@ -221,3 +224,173 @@ class TestPoller:
         assert stats.fetched == 1 and stats.new == 1
         row = session.exec(select(JobListing)).one()
         assert row.title == "SWE"
+
+    def test_poll_org_describes_new_listings(self, session: Session, monkeypatch) -> None:
+        from app.services.jobsources.base import JobPosting
+
+        org = TrackedOrg(
+            name="Acme",
+            domain="acme.com",
+            careers_url="https://boards.greenhouse.io/acme",
+        )
+        session.add(org)
+        session.commit()
+
+        class FakeAdapter:
+            name = "greenhouse"
+
+            def fetch(self, url, client=None):
+                return [
+                    JobPosting(
+                        external_id="e1",
+                        title="SWE",
+                        url="https://boards.greenhouse.io/acme/jobs/e1",
+                    )
+                ]
+
+            def describe(self, url, posting, client=None):
+                return "We need Python and medical device experience."
+
+        monkeypatch.setattr(poller, "detect_adapter", lambda url: FakeAdapter())
+        stats = poller.poll_org(session, org)
+        assert stats.new == 1
+        row = session.exec(select(JobListing)).one()
+        assert row.description == "We need Python and medical device experience."
+
+    def test_poll_org_describe_failure_keeps_listing(self, session: Session, monkeypatch) -> None:
+        from app.services.jobsources.base import JobPosting
+
+        org = TrackedOrg(
+            name="Acme",
+            domain="acme.com",
+            careers_url="https://boards.greenhouse.io/acme",
+        )
+        session.add(org)
+        session.commit()
+
+        class FakeAdapter:
+            name = "greenhouse"
+
+            def fetch(self, url, client=None):
+                return [
+                    JobPosting(
+                        external_id="e1",
+                        title="SWE",
+                        url="https://boards.greenhouse.io/acme/jobs/e1",
+                    )
+                ]
+
+            def describe(self, url, posting, client=None):
+                raise RuntimeError("boom")
+
+        monkeypatch.setattr(poller, "detect_adapter", lambda url: FakeAdapter())
+        stats = poller.poll_org(session, org)
+        assert stats.new == 1
+        row = session.exec(select(JobListing)).one()
+        assert row.description is None
+
+
+class TestDescribeAdapters:
+    def test_greenhouse_describe(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "GET",
+                    "https://boards-api.greenhouse.io/v1/boards/acme/jobs/42",
+                ): {"content": "<p>Build <b>things</b>.</p><script>x()</script>"}
+            }
+        )
+        from app.services.jobsources.base import JobPosting
+
+        text = GREENHOUSE.describe(
+            "https://boards.greenhouse.io/acme",
+            JobPosting(external_id="42", title="T", url="https://x"),
+            client=client,
+        )
+        assert text == "Build things."
+
+    def test_lever_describe_includes_lists(self) -> None:
+        client = FakeClient(
+            {
+                ("GET", "https://api.lever.co/v0/postings/acme/abc"): {
+                    "description": "<p>Main body</p>",
+                    "lists": [{"text": "Requirements", "content": "<ul><li>Python</li></ul>"}],
+                }
+            }
+        )
+        from app.services.jobsources.base import JobPosting
+
+        text = LEVER.describe(
+            "https://jobs.lever.co/acme",
+            JobPosting(external_id="abc", title="T", url="https://x"),
+            client=client,
+        )
+        assert "Main body" in text
+        assert "Python" in text
+
+    def test_workday_describe(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "GET",
+                    "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/Dallas/SWE_R1",
+                ): {
+                    "jobPostingInfo": {
+                        "jobDescription": "<p>Workday body</p>",
+                    }
+                }
+            }
+        )
+        from app.services.jobsources.base import JobPosting
+
+        text = WORKDAY.describe(
+            "https://acme.wd5.myworkdayjobs.com/en-US/Careers",
+            JobPosting(
+                external_id="/job/Dallas/SWE_R1", title="T", url="https://x"
+            ),
+            client=client,
+        )
+        assert text == "Workday body"
+
+    def test_smartrecruiters_describe(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "GET",
+                    "https://api.smartrecruiters.com/v1/companies/acme/postings/sr1",
+                ): {
+                    "jobAd": {
+                        "sections": [
+                            {"title": "About", "text": "<p>SR body</p>"},
+                            {"title": "Reqs", "text": "<p>5 yrs</p>"},
+                        ]
+                    }
+                }
+            }
+        )
+        from app.services.jobsources.base import JobPosting
+
+        text = SMARTRECRUITERS.describe(
+            "https://jobs.smartrecruiters.com/acme",
+            JobPosting(external_id="sr1", title="T", url="https://x"),
+            client=client,
+        )
+        assert "SR body" in text and "5 yrs" in text
+
+
+class TestHtmlToText:
+    def test_strips_markup_and_scripts(self) -> None:
+        from app.services.jobsources.htmltext import html_to_text
+
+        html = "<div><h2>Role</h2><p>Line one<br>line two</p><script>bad()</script></div>"
+        text = html_to_text(html)
+        assert "Role" in text
+        assert "Line one" in text and "line two" in text
+        assert "bad()" not in text
+        assert "<" not in text
+
+    def test_empty(self) -> None:
+        from app.services.jobsources.htmltext import html_to_text
+
+        assert html_to_text(None) == ""
+        assert html_to_text("") == ""

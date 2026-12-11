@@ -16,6 +16,7 @@ COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/app ./app
+COPY prompts ./prompts
 COPY --from=frontend /build/dist ./web
 
 ENV DATABASE_URL=sqlite:////data/jobsearch.db \

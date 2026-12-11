@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.services.jobsources.base import JobPosting, get_json, make_client
+from app.services.jobsources.htmltext import html_to_text
 
 _PAGE_SIZE = 100
 
@@ -49,6 +50,34 @@ class SmartRecruitersAdapter:
         finally:
             if owns:
                 client.close()
+
+    def describe(
+        self,
+        careers_url: str,
+        posting: JobPosting,
+        client: httpx.Client | None = None,
+    ) -> str | None:
+        """Full posting body via the per-posting endpoint (`jobAd.sections`)."""
+        company = self._company(careers_url)
+        endpoint = (
+            f"https://api.smartrecruiters.com/v1/companies/{company}/postings/"
+            f"{posting.external_id}"
+        )
+        owns = client is None
+        client = client or make_client()
+        try:
+            data = get_json(client, endpoint)
+        finally:
+            if owns:
+                client.close()
+        job_ad = data.get("jobAd") or {}
+        parts = [
+            html_to_text(section.get("text"))
+            for section in job_ad.get("sections") or []
+            if isinstance(section, dict)
+        ]
+        text = "\n\n".join(p for p in parts if p)
+        return text or None
 
     @staticmethod
     def _to_posting(company: str, job: dict[str, Any]) -> JobPosting | None:
