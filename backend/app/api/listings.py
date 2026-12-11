@@ -22,6 +22,7 @@ from app.models import (
 from app.services.ai.embeddings import similarity_scores
 from app.services.jobsources.base import JobPosting, make_client
 from app.services.jobsources.fetch_page import fetch_posting_text
+from app.services.jobsources.jobtext import core_text
 from app.services.jobsources.poller import PollStats, poll_all
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.scoring import corpus_df, match_score
@@ -82,7 +83,9 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
         )
     ).all()
     semantic = (
-        similarity_scores(resume_text, [l.description for l in listings])
+        similarity_scores(
+            resume_text, [core_text(l.description) for l in listings]
+        )
         if resume_text
         else None
     )
@@ -186,7 +189,7 @@ def _enrich_worker() -> None:
             if resume_text:
                 described = [l for l in listings if l.description]
                 semantic = similarity_scores(
-                    resume_text, [l.description for l in described]
+                    resume_text, [core_text(l.description) for l in described]
                 )
                 if semantic is not None:
                     for listing, score in zip(described, semantic):

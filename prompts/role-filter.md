@@ -14,6 +14,12 @@ decide whether the role plausibly falls within the seeker's domains:
 - DROP clearly unrelated functions: sales, marketing, finance, HR,
   legal, facilities, recruiting, nursing/clinical care delivery,
   manufacturing operations, or generic corporate roles.
+- DROP clinical or licensed-medical roles the seeker cannot hold without
+  credentials they lack: Medical Director, Physician, RN/nursing,
+  clinical practitioner, lab director roles requiring lab certification.
+  The seeker is an engineer/scientist — technical and data roles only.
+- DROP pure people-ops/leadership roles (talent management, HR business
+  partner, chief of staff) even at relevant companies.
 - When the title is ambiguous but the company is known to operate in a
   target domain, lean KEEP for technical roles.
 

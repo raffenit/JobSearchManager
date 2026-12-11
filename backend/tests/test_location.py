@@ -66,3 +66,26 @@ class TestLocationOk:
         assert is_remote_location("Remote - Texas")
         assert not is_remote_location("Phoenix, AZ")
         assert not is_remote_location(None)
+
+
+class TestCoreText:
+    def test_strips_company_and_legal_boilerplate(self) -> None:
+        from app.services.jobsources.jobtext import core_text
+
+        desc = (
+            "About Acme: we are a great company.\n\n"
+            "Position Summary\nDo the actual job things.\n\n"
+            "Required Qualifications\n5 years Python.\n\n"
+            "Acme is an Equal Opportunity Employer. Benefits include..."
+        )
+        core = core_text(desc)
+        assert "great company" not in core
+        assert "Equal Opportunity" not in core
+        assert "Do the actual job things" in core
+        assert "5 years Python" in core
+
+    def test_no_markers_returns_full(self) -> None:
+        from app.services.jobsources.jobtext import core_text
+
+        assert core_text("plain description") == "plain description"
+        assert core_text(None) == ""

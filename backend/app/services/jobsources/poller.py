@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from app.models import JobListing, ListingStatus, TrackedOrg, UserProfile, utcnow
 from app.services.jobsources.base import JobPosting, make_client
+from app.services.jobsources.jobtext import core_text
 from app.services.jobsources.location import (
     is_remote_location,
     location_ok,
@@ -174,7 +175,7 @@ def _maybe_score(
     if resume_vec is not None:
         from app.services.ai.embeddings import cosine
 
-        vec = _embed_or_none(listing.description)
+        vec = _embed_or_none(core_text(listing.description))
         if vec is not None:
             score = round(100 * cosine(resume_vec, vec), 1)
     if score is None:
