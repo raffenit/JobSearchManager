@@ -11,6 +11,7 @@ callers fall back to keyword scoring.
 
 import logging
 import math
+import time
 from typing import Any
 
 import httpx
@@ -44,6 +45,11 @@ def _embed_once(provider: LLMProvider, texts: list[str]) -> list[list[float]]:
         "input": texts,
     }
     response = httpx.post(url, headers=headers, json=payload, timeout=60.0)
+    if response.status_code == 429:
+        time.sleep(20)
+        response = httpx.post(url, headers=headers, json=payload, timeout=60.0)
+    if response.status_code == 429:
+        raise RuntimeError(f"{provider.name}: HTTP 429")
     if response.status_code >= 500:
         raise RuntimeError(f"{provider.name}: HTTP {response.status_code}")
     response.raise_for_status()
@@ -79,6 +85,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
                 if batch and batch_chars + len(clipped) > 50_000:
                     out.extend(_embed_once(provider, batch))
                     batch, batch_chars = [], 0
+                    time.sleep(1.0)  # stay under per-minute rate limits
                 batch.append(clipped)
                 batch_chars += len(clipped)
             if batch:

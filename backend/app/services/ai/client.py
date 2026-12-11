@@ -27,6 +27,7 @@ first and degrade gracefully (features stay usable without an LLM).
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -149,6 +150,17 @@ def _chat_once(
         json=payload,
         timeout=timeout,
     )
+    if response.status_code == 429:
+        # Rate limit — brief backoff then one retry before failing over.
+        time.sleep(20)
+        response = httpx.post(
+            provider.chat_url,
+            headers=headers,
+            json=payload,
+            timeout=timeout,
+        )
+    if response.status_code == 429:
+        raise _ProviderUnavailable(f"{provider.name}: HTTP 429")
     if response.status_code >= 500:
         raise _ProviderUnavailable(f"{provider.name}: HTTP {response.status_code}")
     response.raise_for_status()
