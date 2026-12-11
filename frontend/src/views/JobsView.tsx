@@ -39,8 +39,8 @@ function formatSalary(listing: JobListing): string | null {
 
 function scoreStyle(score: number | null): string {
   if (score == null) return 'bg-neutral-800 text-neutral-400'
-  if (score >= 25) return 'bg-emerald-950 text-emerald-300'
-  if (score >= 12) return 'bg-amber-950 text-amber-300'
+  if (score >= 60) return 'bg-emerald-950 text-emerald-300'
+  if (score >= 55) return 'bg-amber-950 text-amber-300'
   return 'bg-neutral-800 text-neutral-400'
 }
 
