@@ -127,25 +127,47 @@ export function ProfileCard() {
       {!loaded ? (
         <p className="mt-3 text-xs text-neutral-500">Loading…</p>
       ) : (
-        <div className="mt-3 flex flex-col gap-3">
-          <div className="grid gap-3 md:grid-cols-4">
-            {field('target_locations', 'Target locations', 'e.g. DFW / North Texas')}
-            {field('role_domains', 'Role domains', 'e.g. medical device, med informatics, image analysis')}
-            {field('company_size_pref', 'Company size', 'e.g. small to medium')}
-            {field('employment_types', 'Employment types', 'e.g. contract, contract-to-hire, part-time, full-time')}
-          </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            {field('full_name', 'Full name', 'as it should appear on applications')}
-            {field('phone', 'Phone', 'optional')}
-            {field('salary_expectation', 'Salary expectation', 'e.g. $120k+, contract rate')}
-          </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            {field('linkedin_url', 'LinkedIn URL', 'https://linkedin.com/in/…')}
-            {field('portfolio_url', 'Portfolio / linktree', 'optional')}
-            {field('work_authorization', 'Work authorization', 'e.g. US citizen, no sponsorship needed')}
-          </div>
-          {field('notes', 'Notes', 'anything else the matcher should know', true)}
-          <div className="flex items-center gap-3">
+        <div className="mt-4 flex flex-col gap-5">
+          <section>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Contact
+            </h4>
+            <div className="mt-2 grid gap-3 md:grid-cols-3">
+              {field('full_name', 'Full name', 'as it should appear on applications')}
+              {field('phone', 'Phone', 'optional')}
+              {field('salary_expectation', 'Salary expectation', 'e.g. $120k+, contract rate')}
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              {field('linkedin_url', 'LinkedIn URL', 'https://linkedin.com/in/…')}
+              {field('portfolio_url', 'Portfolio / linktree', 'optional')}
+              {field('work_authorization', 'Work authorization', 'e.g. US citizen, no sponsorship needed')}
+            </div>
+          </section>
+
+          <section className="border-t border-neutral-800 pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Targeting
+            </h4>
+            <div className="mt-2 grid gap-3 md:grid-cols-2">
+              {field('target_locations', 'Target locations', 'e.g. DFW / North Texas')}
+              {field('role_domains', 'Role domains', 'e.g. medical device, med informatics, image analysis')}
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {field('company_size_pref', 'Company size', 'e.g. small to medium')}
+              {field('employment_types', 'Employment types', 'e.g. contract, contract-to-hire, part-time, full-time')}
+            </div>
+          </section>
+
+          <section className="border-t border-neutral-800 pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Notes
+            </h4>
+            <div className="mt-2">
+              {field('notes', '', 'anything else the matcher should know', true)}
+            </div>
+          </section>
+
+          <div className="flex items-center gap-3 border-t border-neutral-800 pt-4">
             <button
               onClick={() => void save()}
               disabled={saving}

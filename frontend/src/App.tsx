@@ -7,17 +7,19 @@ import { InboxView } from './views/InboxView'
 import { JobsView } from './views/JobsView'
 import { PipelineView } from './views/PipelineView'
 import { ProfileView } from './views/ProfileView'
+import { SettingsView } from './views/SettingsView'
 import { Logo } from './components/Logo'
 
-type Tab = 'dashboard' | 'profile' | 'pipeline' | 'staffing' | 'jobs' | 'inbox'
+type Tab = 'dashboard' | 'pipeline' | 'staffing' | 'jobs' | 'inbox' | 'profile' | 'settings'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'profile', label: 'Profile' },
   { id: 'pipeline', label: 'Tracked' },
   { id: 'staffing', label: 'Staffing' },
   { id: 'jobs', label: 'Discover' },
   { id: 'inbox', label: 'Email' },
+  { id: 'profile', label: 'Profile' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 const REVIEW_POLL_MS = 60_000
@@ -96,6 +98,7 @@ export default function App() {
           />
         )}
         {tab === 'profile' && <ProfileView />}
+        {tab === 'settings' && <SettingsView />}
         {tab === 'pipeline' && (
           <PipelineView
             applications={pipeline.applications}

@@ -6,6 +6,43 @@ interface TrackedOrgsProps {
   onChanged: () => Promise<void>
 }
 
+function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
+  return (
+    <li className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="font-medium">{org.name}</span>
+      <span className="text-xs text-neutral-500">{org.domain}</span>
+      {org.is_staffing && (
+        <span className="rounded-full bg-violet-950 px-2 py-0.5 text-xs text-violet-300">
+          staffing
+        </span>
+      )}
+      {org.careers_url && (
+        <a
+          href={org.careers_url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs text-sky-400 hover:text-sky-300"
+          title={org.careers_url}
+        >
+          careers ↗
+        </a>
+      )}
+      {org.domain_aliases && (
+        <span className="text-xs text-neutral-600" title={org.domain_aliases}>
+          +{org.domain_aliases.split(',').filter(Boolean).length} alias
+          {org.domain_aliases.split(',').filter(Boolean).length === 1 ? '' : 'es'}
+        </span>
+      )}
+      <button
+        onClick={onRemove}
+        className="ml-auto rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-400"
+      >
+        remove
+      </button>
+    </li>
+  )
+}
+
 export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
   const [orgs, setOrgs] = useState<TrackedOrg[] | null>(null)
   const [open, setOpen] = useState(false)
@@ -78,42 +115,40 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
         className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-neutral-300 hover:text-neutral-100"
       >
         <span>{open ? '▾' : '▸'}</span>
-        Tracked orgs
+        Companies of interest
         {orgs && orgs.length > 0 && (
           <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {orgs.length}
           </span>
         )}
-        <span className="ml-auto text-xs text-neutral-500">mail from these domains is always ingested</span>
+        <span className="ml-auto text-right text-xs text-neutral-500">
+          mail always ingested · careers sites polled · staffing feeds Staffing tab
+        </span>
       </button>
 
       {open && (
         <div className="flex flex-col gap-3 border-t border-neutral-800 p-4">
           {orgs && orgs.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {orgs.map((org) => (
-                <li key={org.id} className="flex items-center gap-2 text-sm">
-                  <span className="font-medium">{org.name}</span>
-                  <span className="text-xs text-neutral-500">{org.domain}</span>
-                  {org.is_staffing && (
-                    <span className="rounded-full bg-violet-950 px-2 py-0.5 text-xs text-violet-300">
-                      staffing
-                    </span>
-                  )}
-                  {org.careers_url && (
-                    <span className="text-xs text-sky-400" title={org.careers_url}>
-                      careers ↗
-                    </span>
-                  )}
-                  <button
-                    onClick={() => void remove(org)}
-                    className="ml-auto rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-400"
-                  >
-                    remove
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-col gap-3">
+              {([
+                { label: 'Staffing agencies', items: orgs.filter((o) => o.is_staffing) },
+                { label: 'Employers', items: orgs.filter((o) => !o.is_staffing) },
+              ]).map(
+                ({ label, items }) =>
+                  items.length > 0 && (
+                    <div key={label}>
+                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                        {label}
+                      </p>
+                      <ul className="flex flex-col gap-1">
+                        {items.map((org) => (
+                          <OrgRow key={org.id} org={org} onRemove={() => void remove(org)} />
+                        ))}
+                      </ul>
+                    </div>
+                  ),
+              )}
+            </div>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
