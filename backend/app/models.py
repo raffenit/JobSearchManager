@@ -63,6 +63,7 @@ class ListingStatus(str, Enum):
     SAVED = "saved"
     DISMISSED = "dismissed"
     APPLIED = "applied"
+    FILTERED = "filtered"  # auto-filtered by target-location rules
 
 
 class Application(SQLModel, table=True):

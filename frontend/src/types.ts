@@ -105,7 +105,7 @@ export interface TrackedOrg {
   created_at: string
 }
 
-export type ListingStatus = 'new' | 'saved' | 'dismissed' | 'applied'
+export type ListingStatus = 'new' | 'saved' | 'dismissed' | 'applied' | 'filtered'
 
 export interface UserProfile {
   id: number

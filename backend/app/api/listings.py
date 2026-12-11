@@ -40,7 +40,11 @@ def list_listings(
     q: str | None = None,
     session: Session = Depends(get_session),
 ) -> list[JobListing]:
-    statement = select(JobListing).order_by(JobListing.last_seen_at.desc())
+    # Best match first; unscored listings sink to the bottom.
+    statement = select(JobListing).order_by(
+        JobListing.match_score.desc().nulls_last(),
+        JobListing.last_seen_at.desc(),
+    )
     if status is not None:
         statement = statement.where(JobListing.status == status)
     if source is not None:
@@ -220,6 +224,23 @@ def save_listing(
     session.commit()
     session.refresh(application)
     return application
+
+
+@router.post("/{listing_id}/restore", response_model=JobListingRead)
+def restore_listing(
+    listing_id: int, session: Session = Depends(get_session)
+) -> JobListing:
+    """Return a filtered/dismissed listing to the new pile."""
+    listing = session.get(JobListing, listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail="Listing not found")
+    if listing.status in (ListingStatus.FILTERED, ListingStatus.DISMISSED):
+        listing.status = ListingStatus.NEW
+        listing.last_seen_at = utcnow()
+        session.add(listing)
+        session.commit()
+        session.refresh(listing)
+    return listing
 
 
 @router.post("/{listing_id}/dismiss", response_model=JobListingRead)

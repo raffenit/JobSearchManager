@@ -7,6 +7,7 @@ const STATUS_FILTERS: { id: ListingStatus | 'all'; label: string }[] = [
   { id: 'new', label: 'New' },
   { id: 'saved', label: 'Saved' },
   { id: 'dismissed', label: 'Dismissed' },
+  { id: 'filtered', label: 'Filtered' },
   { id: 'all', label: 'All' },
 ]
 
@@ -116,7 +117,7 @@ export function JobsView() {
     }
   }
 
-  const act = async (id: number, action: 'save' | 'dismiss') => {
+  const act = async (id: number, action: 'save' | 'dismiss' | 'restore') => {
     setPendingId(id)
     setError(null)
     setNotice(null)
@@ -124,9 +125,12 @@ export function JobsView() {
       if (action === 'save') {
         await api.saveListing(id)
         setNotice('Saved to Tracked pipeline')
-      } else {
+      } else if (action === 'dismiss') {
         await api.dismissListing(id)
         setNotice('Dismissed')
+      } else {
+        await api.restoreListing(id)
+        setNotice('Restored to new listings')
       }
       await load()
     } catch (err) {
@@ -201,6 +205,7 @@ export function JobsView() {
             pending={pendingId === listing.id}
             onSave={() => void act(listing.id, 'save')}
             onDismiss={() => void act(listing.id, 'dismiss')}
+            onRestore={() => void act(listing.id, 'restore')}
           />
         ))}
       </ul>
@@ -213,11 +218,13 @@ function ListingRow({
   pending,
   onSave,
   onDismiss,
+  onRestore,
 }: {
   listing: JobListing
   pending: boolean
   onSave: () => void
   onDismiss: () => void
+  onRestore: () => void
 }) {
   return (
     <li className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
@@ -266,13 +273,22 @@ function ListingRow({
         >
           {listing.status === 'saved' ? 'In pipeline ✓' : 'Save to pipeline'}
         </button>
-        {listing.status !== 'dismissed' && (
+        {listing.status === 'new' && (
           <button
             onClick={onDismiss}
             disabled={pending}
             className="rounded-lg px-3 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-red-400 disabled:opacity-50"
           >
             Dismiss
+          </button>
+        )}
+        {(listing.status === 'filtered' || listing.status === 'dismissed') && (
+          <button
+            onClick={onRestore}
+            disabled={pending}
+            className="rounded-lg px-3 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-sky-300 disabled:opacity-50"
+          >
+            Restore
           </button>
         )}
       </div>

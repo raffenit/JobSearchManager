@@ -14,6 +14,12 @@ from sqlmodel import Session, select
 
 from app.models import JobListing, ListingStatus, TrackedOrg, UserProfile, utcnow
 from app.services.jobsources.base import JobPosting, make_client
+from app.services.jobsources.location import (
+    is_remote_location,
+    location_ok,
+    parse_target_locations,
+)
+from app.services.jobsources.location_llm import llm_location_filter
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.scoring import corpus_df, match_score
 
@@ -27,6 +33,7 @@ class OrgPollStats:
     fetched: int = 0
     new: int = 0
     updated: int = 0
+    filtered: int = 0
     error: str | None = None
 
 
@@ -36,6 +43,7 @@ class PollStats:
     fetched: int = 0
     new: int = 0
     updated: int = 0
+    filtered: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -44,6 +52,7 @@ class PollStats:
             "fetched": self.fetched,
             "new": self.new,
             "updated": self.updated,
+            "filtered": self.filtered,
             "errors": self.errors,
         }
 
@@ -197,10 +206,33 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
     budget = [MAX_DESCRIBE_PER_ORG]
     profile = session.exec(select(UserProfile)).first()
     resume_text = profile.resume_text if profile else None
+    geo = parse_target_locations(profile.target_locations if profile else None)
     descriptions = session.exec(select(JobListing.description)).all()
     df = corpus_df(list(descriptions))
     resume_vec = _embed_or_none(resume_text) if resume_text else None
+
+    # Deterministic geo filter first; non-remote rejects get one batched
+    # LLM second opinion to rescue locations the rules can't parse.
+    accepted: list[JobPosting] = []
+    borderline: list[JobPosting] = []
     for posting in postings:
+        if location_ok(posting.location, geo):
+            accepted.append(posting)
+        elif posting.location and not is_remote_location(posting.location):
+            borderline.append(posting)
+    stats.filtered = len(postings) - len(accepted) - len(borderline)
+    if borderline:
+        verdicts = llm_location_filter(
+            [p.location or "" for p in borderline],
+            profile.target_locations if profile else "",
+        )
+        if verdicts is not None:
+            accepted.extend(p for p, keep in zip(borderline, verdicts) if keep)
+            stats.filtered = len(postings) - len(accepted)
+        else:
+            stats.filtered = len(postings) - len(accepted)
+
+    for posting in accepted:
         listing, created = upsert_listing(session, org, adapter.name, posting)
         _maybe_describe(session, org, adapter, posting, listing, created, budget, client)
         _maybe_score(session, listing, resume_text, df, len(descriptions), resume_vec)
@@ -225,6 +257,7 @@ def poll_all(session: Session) -> PollStats:
             stats.fetched += org_stats.fetched
             stats.new += org_stats.new
             stats.updated += org_stats.updated
+            stats.filtered += org_stats.filtered
             if org_stats.error:
                 stats.errors.append(f"{org.name}: {org_stats.error}")
             session.commit()  # per-org commit so one failure doesn't roll back all
