@@ -39,6 +39,7 @@ _CONTACT_LINE_RE = re.compile(
     r"|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}"  # phone
     r"|(?:https?://|www\.)\S+"  # URLs (linkedin, portfolio, github)
     r"|linkedin\.com/\S*"
+    r"|[\w-]+\.(?:com|ee|io|dev|me|co|net|org|so)/\S*"  # bare domains: linktr.ee/x
     r")\s*$",
     re.IGNORECASE,
 )
@@ -49,37 +50,127 @@ _CLOSER_RE = re.compile(
 )
 
 
-_SEGMENT_SPLIT_RE = re.compile(r"\s*[|•·▪◦]\s*|\s{2,}")
+_SEGMENT_SPLIT_RE = re.compile(r"\s*[|•·▪◦]\s*")
+_BULLET_RE = re.compile(r"^\s*(?:[-*•·▪◦]|\d+[.)])\s")
+
+# Employment/education date ranges — postings never contain the candidate's
+# dates, so they're pure noise for similarity.
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?"
+_DATE_RANGE_RE = re.compile(
+    rf"{_MONTH}\s+\d{{4}}\s*(?:[–—-]|to)\s*"
+    rf"(?:{_MONTH}\s+\d{{4}}|present|current)",
+    re.IGNORECASE,
+)
+_YEAR_RANGE_RE = re.compile(
+    r"\b(?:19|20)\d{2}\s*[–—-]\s*(?:(?:19|20)\d{2}|present|current)\b",
+    re.IGNORECASE,
+)
+_DATE_ONLY_RE = re.compile(
+    rf"^\s*(?:{_MONTH}\s+\d{{4}}|(?:19|20)\d{{2}})\s*$", re.IGNORECASE
+)
+
+# "City, ST" location segments and standalone place lines.
+_CITY_STATE_RE = re.compile(r"^[A-Z][A-Za-z .''-]{1,50},\s*[A-Z]{2}\s*$")
+_PLACE_LINE_RE = re.compile(
+    r"^\s*[A-Z][A-Za-z\s-]{2,40}"
+    r"(?:Metroplex|Metro(?:politan)?\s+Area|Greater\s+\w+\s+Area|Area)\s*$"
+)
+
+# Section headers carry layout, not content.
+_HEADER_WORDS = {
+    "summary", "objective", "profile", "professional summary",
+    "professional experience", "work experience", "experience", "employment",
+    "education", "skills", "technical skills", "skills summary",
+    "core competencies", "competencies", "expertise", "technical expertise",
+    "certifications", "licenses", "awards", "honors", "publications",
+    "research", "references", "leadership", "volunteer", "activities",
+    "interests", "languages", "training", "projects", "selected projects",
+}
+
+# Org-ish markers — a *segment* containing one is an employer/institution,
+# which never appears in a job posting's requirements text.
+_ORG_RE = re.compile(
+    r"\b(?:university|institute|inc\.?|llc|corp(?:oration)?|laborator(?:y|ies)|"
+    r"hospital|clinic|health\s?care|biosciences?|therapeutics?|"
+    r"diagnostics?|compan(?:y|ies)|co\.|group|partners|ventures|"
+    r"center|centre|foundation|association|academy|school|college|"
+    r"county|city\s+of|state\s+of|department|municipal|"
+    r"tech\b|hoa\b|(?-i:\bUT\s+[A-Z]))\b"
+    r"|@",
+    re.IGNORECASE,
+)
 
 
 def _is_contact_segment(seg: str) -> bool:
-    seg = seg.strip(" -–—:;,.")
+    seg = seg.strip(" -–—:;,.|")
     return bool(seg) and bool(_CONTACT_LINE_RE.match(seg))
 
 
-def clean_resume_text(text: str | None) -> str:
-    """Strip contact/boilerplate before resume↔job comparison.
+def _is_header_line(line: str) -> bool:
+    stripped = line.strip().rstrip(":").strip().lower()
+    if stripped in _HEADER_WORDS:
+        return True
+    letters = [c for c in line if c.isalpha()]
+    return (
+        4 <= len(letters)
+        and sum(c.isupper() for c in letters) / len(letters) > 0.8
+        and len(line.strip()) <= 60
+    )
 
-    Conservative by design: contact headers often pack email | phone |
-    LinkedIn onto one line, so lines are split on separators and only
-    pure-contact segments are dropped — a bullet mentioning a URL stays.
-    Name lines and summaries stay: a name is a handful of tokens in an
-    ~8000-char doc, and over-stripping risks removing real content.
+
+def _clean_meta_line(line: str) -> str | None:
+    """Strip date/location/org segments from non-bullet meta lines.
+
+    Resume meta lines look like "Org • Role • City, ST • dates". Job
+    postings contain none of those, so only content-bearing segments
+    (role titles, project names) survive.
+    """
+    line = _DATE_RANGE_RE.sub("", line)
+    line = _YEAR_RANGE_RE.sub("", line)
+    kept = []
+    for seg in _SEGMENT_SPLIT_RE.split(line):
+        seg = seg.strip(" -–—:;,.•|")
+        if (
+            not seg
+            or _is_contact_segment(seg)
+            or _DATE_ONLY_RE.match(seg)
+            or _CITY_STATE_RE.match(seg)
+            or _ORG_RE.search(seg)
+        ):
+            continue
+        kept.append(seg)
+    if not kept:
+        return None
+    return " • ".join(kept)
+
+
+def clean_resume_text(text: str | None) -> str:
+    """Strip non-signal text before resume↔job comparison.
+
+    Removes contact details, section headers, employment dates, location
+    tags, and employer/institution names — none of which appear in a job
+    posting's requirements. Conservative: only *meta* lines (non-bullet)
+    get segment-level stripping; bullet content is preserved verbatim
+    aside from embedded date ranges.
     """
     if not text:
         return ""
     kept: list[str] = []
-    for line in text.splitlines():
-        if not line.strip() or _CLOSER_RE.search(line):
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or _CLOSER_RE.search(line):
             continue
-        segments = [s for s in _SEGMENT_SPLIT_RE.split(line) if s.strip()]
-        if segments and all(_is_contact_segment(s) for s in segments):
-            continue  # pure contact line
-        # Mixed line (e.g. "Name | email | phone"): drop contact segments.
-        kept.append(
-            " | ".join(s.strip() for s in segments if not _is_contact_segment(s)).strip(" |")
-        )
-    return "\n".join(s for s in kept if s).strip()
+        if _BULLET_RE.match(line):
+            cleaned = _YEAR_RANGE_RE.sub("", _DATE_RANGE_RE.sub("", line)).strip()
+            if cleaned:
+                kept.append(cleaned)
+            continue
+        if _is_header_line(line) or _PLACE_LINE_RE.match(line):
+            continue
+        cleaned = _clean_meta_line(line)
+        if cleaned:
+            kept.append(cleaned)
+    return "\n".join(kept).strip()
 
 
 def _pdf_text(data: bytes) -> str:

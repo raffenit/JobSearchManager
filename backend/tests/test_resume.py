@@ -110,3 +110,35 @@ class TestCleanResumeText:
 
         assert clean_resume_text(None) == ""
         assert clean_resume_text("") == ""
+
+
+class TestResumeNoise:
+    def test_dates_headers_orgs_removed(self) -> None:
+        from app.services.resume import clean_resume_text
+
+        raw = (
+            "Jane Doe\n"
+            "PROFESSIONAL EXPERIENCE\n"
+            "Senior Engineer\n"
+            "Acme Corporation • Jan 2020 – Present • Austin, TX\n"
+            "• Built pipeline tooling in Python\n"
+            "2019 – 2020\n"
+        )
+        clean = clean_resume_text(raw)
+        assert "PROFESSIONAL EXPERIENCE" not in clean
+        assert "Acme" not in clean
+        assert "Austin, TX" not in clean
+        assert "Jan 2020" not in clean
+        assert "2019 – 2020" not in clean
+        assert "Senior Engineer" in clean
+        assert "Built pipeline tooling" in clean
+
+    def test_meta_line_keeps_role_segment(self) -> None:
+        from app.services.resume import clean_resume_text
+
+        raw = "Graduate RA • Illinois Tech • Chicago, IL • Aug 2017 – May 2018\n"
+        clean = clean_resume_text(raw)
+        assert "Graduate RA" in clean
+        assert "Illinois Tech" not in clean
+        assert "Chicago" not in clean
+        assert "Aug 2017" not in clean
