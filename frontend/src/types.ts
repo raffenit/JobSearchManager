@@ -8,7 +8,7 @@ export type ApplicationStage =
   | 'withdrawn'
 
 export type JobSource = 'indeed' | 'linkedin' | 'direct' | 'other'
-export type MailSource = 'gmail' | 'indeed-alert' | 'linkedin-alert' | 'other'
+export type MailSource = 'gmail' | 'indeed-alert' | 'linkedin-alert' | 'ats' | 'other'
 export type MessageDirection = 'inbound' | 'outbound'
 
 export interface Application {
@@ -32,6 +32,9 @@ export interface Thread {
   application_id: number | null
   snippet: string | null
   last_message_at: string
+  match_score: number
+  needs_review: boolean
+  review_verdict: 'relevant' | 'junk' | null
 }
 
 export interface Message {
@@ -40,4 +43,41 @@ export interface Message {
   sender: string
   body_text: string | null
   sent_at: string
+}
+
+export interface TrackedOrg {
+  id: number
+  name: string
+  domain: string
+  careers_url: string | null
+  created_at: string
+}
+
+export type ListingStatus = 'new' | 'saved' | 'dismissed' | 'applied'
+
+export interface UserProfile {
+  id: number
+  email: string
+  target_locations: string | null
+  role_domains: string | null
+  company_size_pref: string | null
+  employment_types: string | null
+  notes: string | null
+  updated_at: string
+}
+
+export interface JobListing {
+  id: number
+  source: string
+  external_id: string | null
+  title: string
+  company: string
+  url: string
+  location: string | null
+  description: string | null
+  match_score: number | null
+  status: ListingStatus
+  tracked_org_id: number | null
+  first_seen_at: string
+  last_seen_at: string
 }

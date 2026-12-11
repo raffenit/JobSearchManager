@@ -1,4 +1,14 @@
-import type { Application, ApplicationStage, MailSource, Message, Thread } from './types'
+import type {
+  Application,
+  ApplicationStage,
+  JobListing,
+  ListingStatus,
+  MailSource,
+  Message,
+  Thread,
+  TrackedOrg,
+  UserProfile,
+} from './types'
 
 const BASE = '/api'
 
@@ -40,16 +50,23 @@ export const api = {
   deleteApplication: (id: number) =>
     request<void>(`/applications/${id}`, { method: 'DELETE' }),
 
-  listThreads: (opts?: { source?: MailSource; unlinkedOnly?: boolean }) => {
+  listThreads: (opts?: {
+    source?: MailSource
+    unlinkedOnly?: boolean
+    review?: 'pending'
+  }) => {
     const params = new URLSearchParams()
     if (opts?.source) params.set('source', opts.source)
     if (opts?.unlinkedOnly) params.set('unlinked_only', 'true')
+    if (opts?.review) params.set('review', opts.review)
     const suffix = params.size ? `?${params}` : ''
     return request<Thread[]>(`/threads${suffix}`)
   },
   listMessages: (threadId: number) => request<Message[]>(`/threads/${threadId}/messages`),
-  updateThread: (threadId: number, patch: { application_id: number | null }) =>
-    request<Thread>(`/threads/${threadId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  updateThread: (
+    threadId: number,
+    patch: { application_id?: number | null; review_verdict?: 'relevant' | 'junk' | null },
+  ) => request<Thread>(`/threads/${threadId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
   gmailStatus: () =>
     request<{ configured: boolean; connected: boolean; email: string | null; last_sync_at: string | null }>(
@@ -65,4 +82,30 @@ export const api = {
       linked: number
       errors: string[]
     }>('/gmail/sync', { method: 'POST' }),
+
+  listTrackedOrgs: () => request<TrackedOrg[]>('/tracked-orgs'),
+  createTrackedOrg: (input: { name: string; domain: string; careers_url?: string | null }) =>
+    request<TrackedOrg>('/tracked-orgs', { method: 'POST', body: JSON.stringify(input) }),
+  updateTrackedOrg: (id: number, patch: { name?: string; careers_url?: string | null }) =>
+    request<TrackedOrg>(`/tracked-orgs/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteTrackedOrg: (id: number) =>
+    request<void>(`/tracked-orgs/${id}`, { method: 'DELETE' }),
+
+  listListings: (opts?: { status?: ListingStatus; source?: string; q?: string }) => {
+    const params = new URLSearchParams()
+    if (opts?.status) params.set('status', opts.status)
+    if (opts?.source) params.set('source', opts.source)
+    if (opts?.q) params.set('q', opts.q)
+    const suffix = params.size ? `?${params}` : ''
+    return request<JobListing[]>(`/listings${suffix}`)
+  },
+  pollListings: () =>
+    request<{ orgs: number; fetched: number; new: number; updated: number; errors: string[] }>(
+      '/listings/poll',
+      { method: 'POST' },
+    ),
+
+  getProfile: () => request<UserProfile | null>('/profile'),
+  saveProfile: (input: Partial<Omit<UserProfile, 'id' | 'updated_at'>>) =>
+    request<UserProfile>('/profile', { method: 'PUT', body: JSON.stringify(input) }),
 }

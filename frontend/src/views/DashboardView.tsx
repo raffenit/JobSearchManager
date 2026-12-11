@@ -1,5 +1,6 @@
 import type { Application } from '../types'
 import type { Thread } from '../types'
+import { ProfileCard } from '../components/ProfileCard'
 
 interface DashboardViewProps {
   applications: Application[]
@@ -35,6 +36,7 @@ export function DashboardView({ applications, threads, loading, error }: Dashboa
         <p className="text-2xl font-semibold">{unlinkedThreads}</p>
         <p className="text-xs text-neutral-400">unlinked inbox threads</p>
       </div>
+      <ProfileCard />
     </div>
   )
 }

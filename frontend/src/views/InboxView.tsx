@@ -3,6 +3,7 @@ import { api } from '../api'
 import type { Application, Thread } from '../types'
 import { SourceBadge } from '../components/badges'
 import { GmailBar, type GmailStatus } from '../components/GmailBar'
+import { TrackedOrgs } from '../components/TrackedOrgs'
 
 function timeAgo(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
@@ -22,17 +23,18 @@ export function InboxView() {
   const [syncing, setSyncing] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [unlinkedOnly, setUnlinkedOnly] = useState(false)
+  const [reviewOnly, setReviewOnly] = useState(false)
 
   const loadThreads = useCallback(async () => {
     const [threadData, appData, gmailData] = await Promise.all([
-      api.listThreads({ unlinkedOnly }),
+      api.listThreads({ unlinkedOnly, review: reviewOnly ? 'pending' : undefined }),
       api.listApplications(),
       api.gmailStatus(),
     ])
     setThreads(threadData)
     setApplications(appData)
     setGmail(gmailData)
-  }, [unlinkedOnly])
+  }, [unlinkedOnly, reviewOnly])
 
   useEffect(() => {
     let cancelled = false
@@ -60,6 +62,16 @@ export function InboxView() {
     }
   }
 
+  const reviewThread = async (threadId: number, verdict: 'relevant' | 'junk') => {
+    setError(null)
+    try {
+      await api.updateThread(threadId, { review_verdict: verdict })
+      await loadThreads()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save review')
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -84,8 +96,19 @@ export function InboxView() {
             />
             Unlinked only
           </label>
+          <label className="flex items-center gap-2 text-sm text-neutral-400">
+            <input
+              type="checkbox"
+              checked={reviewOnly}
+              onChange={(e) => setReviewOnly(e.target.checked)}
+              className="accent-amber-500"
+            />
+            Needs review
+          </label>
         </div>
       </div>
+
+      <TrackedOrgs onChanged={loadThreads} />
 
       {notice && <p className="text-sm text-emerald-400">{notice}</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
@@ -105,6 +128,7 @@ export function InboxView() {
             thread={thread}
             applications={applications}
             onLink={(appId) => void linkThread(thread.id, appId)}
+            onReview={(verdict) => reviewThread(thread.id, verdict)}
           />
         ))}
       </ul>
@@ -116,11 +140,23 @@ function ThreadRow({
   thread,
   applications,
   onLink,
+  onReview,
 }: {
   thread: Thread
   applications: Application[]
   onLink: (applicationId: number | null) => void
+  onReview: (verdict: 'relevant' | 'junk') => Promise<void>
 }) {
+  const [reviewing, setReviewing] = useState(false)
+
+  const submitReview = async (verdict: 'relevant' | 'junk') => {
+    setReviewing(true)
+    try {
+      await onReview(verdict)
+    } finally {
+      setReviewing(false)
+    }
+  }
   const linkedApp =
     thread.application_id == null
       ? null
@@ -150,6 +186,27 @@ function ThreadRow({
         )}
         <span className="ml-auto text-xs text-neutral-500">{timeAgo(thread.last_message_at)}</span>
       </div>
+      {thread.needs_review && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="rounded-full bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
+            unsure — score {thread.match_score}
+          </span>
+          <button
+            onClick={() => void submitReview('relevant')}
+            disabled={reviewing}
+            className="rounded-md bg-emerald-700 px-2 py-0.5 text-xs font-medium hover:bg-emerald-600 disabled:opacity-50"
+          >
+            {reviewing ? 'Saving…' : 'Relevant'}
+          </button>
+          <button
+            onClick={() => void submitReview('junk')}
+            disabled={reviewing}
+            className="rounded-md bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+          >
+            Junk
+          </button>
+        </div>
+      )}
       <p className="mt-2 text-sm font-medium">{thread.subject}</p>
       <p className="text-xs text-neutral-400">
         {thread.counterpart ?? 'Unknown sender'}

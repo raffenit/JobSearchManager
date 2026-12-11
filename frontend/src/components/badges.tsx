@@ -28,6 +28,7 @@ const SOURCE_LABELS: Record<string, string> = {
   gmail: 'Gmail',
   'indeed-alert': 'Indeed alert',
   'linkedin-alert': 'LinkedIn alert',
+  ats: 'ATS',
 }
 
 export function StageBadge({ stage }: { stage: ApplicationStage }) {
