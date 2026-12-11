@@ -1,0 +1,64 @@
+"""Role/domain keyword filter tests."""
+
+from app.services.jobsources.role import parse_role_keywords, role_match
+
+KEYWORDS = (
+    "medical device development, medical informatics, medical image analysis, "
+    "medical data management/analysis, data science, scientist"
+)
+
+
+def _rf():
+    return parse_role_keywords(KEYWORDS)
+
+
+class TestParse:
+    def test_phrases_and_tokens(self) -> None:
+        rf = _rf()
+        assert rf.phrases
+        assert "medical" in rf.tokens and "science" in rf.tokens
+
+    def test_empty_config(self) -> None:
+        rf = parse_role_keywords(None)
+        assert role_match("Anything", rf) is None
+
+
+class TestRoleMatch:
+    def test_full_phrase_hits(self) -> None:
+        rf = _rf()
+        assert role_match("Senior Medical Device Engineer", rf) is True
+        assert role_match("Data Scientist", rf) is True
+        assert role_match("Staff Research Scientist", rf) is True
+
+    def test_prefix_tolerant(self) -> None:
+        rf = _rf()
+        # "science" keyword token prefix-matches "scientist" in title.
+        assert role_match("Principal Data Scientist - Oncology", rf) is True
+
+    def test_two_token_hits(self) -> None:
+        rf = _rf()
+        # "medical" + "data" both appear — enough without a full phrase.
+        assert role_match("Medical Data Analyst", rf) is True
+
+    def test_single_token_is_borderline(self) -> None:
+        rf = _rf()
+        # Only "data" hits — not enough for deterministic keep.
+        assert role_match("Data Analyst", rf) is False
+        # "scientist" is a standalone keyword phrase — full-phrase hit.
+        assert role_match("Research Scientist", rf) is True
+
+    def test_fuzzy_variants(self) -> None:
+        rf = _rf()
+        # Word-form variants the exact word wouldn't catch.
+        assert role_match("Senior Medical Informatician", rf) is True
+        assert role_match("Image Analytics Engineer - Medical", rf) is True
+
+    def test_unrelated_rejected(self) -> None:
+        rf = _rf()
+        assert role_match("Account Executive", rf) is False
+        assert role_match("Software Engineer", rf) is False
+
+    def test_no_title_rejected(self) -> None:
+        rf = _rf()
+        assert role_match(None, rf) is False
+        assert role_match("", rf) is False

@@ -76,7 +76,10 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
     profile = session.exec(select(UserProfile)).first()
     resume_text = profile.resume_text if profile else None
     listings = session.exec(
-        select(JobListing).where(JobListing.description.is_not(None))
+        select(JobListing).where(
+            JobListing.description.is_not(None),
+            JobListing.status != ListingStatus.FILTERED,
+        )
     ).all()
     semantic = (
         similarity_scores(resume_text, [l.description for l in listings])
@@ -151,6 +154,7 @@ def _enrich_worker() -> None:
                 select(JobListing).where(
                     JobListing.description.is_(None),
                     JobListing.url.is_not(None),
+                    JobListing.status != ListingStatus.FILTERED,
                 )
             ).all()
             _enrich_state["total"] = len(listings)

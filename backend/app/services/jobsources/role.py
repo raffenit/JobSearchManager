@@ -1,0 +1,91 @@
+"""Role/domain keyword filter for discovered listings.
+
+Keywords come from UserProfile.role_domains (comma-separated phrases like
+"medical device development, data science"). A posting's title is kept
+when:
+
+- any keyword phrase fully matches (every keyword token prefix-matches a
+  title token — handles scientist/science, engineer/engineering), or
+- at least two distinct keyword tokens match the title.
+
+Single generic token hits ("data" in "Data Analyst") fall through to the
+LLM second opinion rather than auto-keeping or auto-dropping.
+"""
+
+import difflib
+import re
+from dataclasses import dataclass, field
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+# Tokens too generic to count as domain evidence on their own.
+_GENERIC = {"and", "for", "the", "of", "in", "a", "an", "to", "with"}
+
+
+@dataclass
+class RoleFilter:
+    # Each phrase is a tuple of tokens that must all match to count as a
+    # full-phrase hit.
+    phrases: list[tuple[str, ...]] = field(default_factory=list)
+    # Flat set of significant tokens across all phrases.
+    tokens: set[str] = field(default_factory=set)
+
+
+def _tokens(text: str) -> list[str]:
+    return [t for t in _TOKEN_RE.findall(text.lower()) if t not in _GENERIC]
+
+
+def parse_role_keywords(text: str | None) -> RoleFilter:
+    rf = RoleFilter()
+    if not text:
+        return rf
+    for phrase in re.split(r"[,;\n]+", text):
+        toks = tuple(t for t in _tokens(phrase) if len(t) > 1)
+        if toks:
+            rf.phrases.append(toks)
+            rf.tokens.update(toks)
+    return rf
+
+
+def _tok_match(keyword: str, title_token: str) -> bool:
+    """Fuzzy token match.
+
+    Layers: exact → prefix-tolerant (science~scientist, engineer~
+    engineering) → edit-distance similarity for spelling variants and
+    word forms (informatics~informatician, management~manager).
+    """
+    if keyword == title_token:
+        return True
+    shorter, longer = sorted((keyword, title_token), key=len)
+    if len(shorter) >= 4 and longer.startswith(shorter):
+        return True
+    if min(len(keyword), len(title_token)) >= 5:
+        return (
+            difflib.SequenceMatcher(None, keyword, title_token).ratio() >= 0.82
+        )
+    return False
+
+
+def role_match(title: str | None, rf: RoleFilter) -> bool | None:
+    """True=keep, False=reject, None=filter not configured (keep all)."""
+    if not rf.phrases:
+        return None
+    if not title:
+        return False
+    title_tokens = _tokens(title)
+    if not title_tokens:
+        return False
+    for phrase in rf.phrases:
+        if all(
+            any(_tok_match(kt, tt) for tt in title_tokens) for kt in phrase
+        ):
+            return True  # full phrase hit
+    # Count distinct *title* tokens that match any keyword token — prevents
+    # two keyword spellings (science/scientist) inflating the count off a
+    # single title word.
+    matched_title_tokens = {
+        tt
+        for tt in title_tokens
+        if any(_tok_match(kt, tt) for kt in rf.tokens)
+    }
+    return len(matched_title_tokens) >= 2

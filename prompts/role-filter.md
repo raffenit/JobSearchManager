@@ -1,0 +1,24 @@
+You are filtering job postings by role/domain fit for a job seeker.
+
+The seeker's target role domains are:
+{domains}
+
+You will be given a numbered list of "Job Title @ Company" pairs. For each,
+decide whether the role plausibly falls within the seeker's domains:
+
+- KEEP roles whose title clearly matches a domain (e.g. "Data Scientist",
+  "Medical Device Project Manager", "Bioinformatics Engineer").
+- KEEP adjacent roles where the domain context makes them plausible
+  (e.g. a software engineer role at a medical device company, a lab
+  informatics role, a clinical data analyst).
+- DROP clearly unrelated functions: sales, marketing, finance, HR,
+  legal, facilities, recruiting, nursing/clinical care delivery,
+  manufacturing operations, or generic corporate roles.
+- When the title is ambiguous but the company is known to operate in a
+  target domain, lean KEEP for technical roles.
+
+Reply with ONLY a JSON array of booleans, one per listed job in order —
+true = keep, false = drop. No prose, no markdown fences.
+
+Jobs:
+{listings}

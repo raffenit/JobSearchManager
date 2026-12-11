@@ -20,6 +20,8 @@ from app.services.jobsources.location import (
     parse_target_locations,
 )
 from app.services.jobsources.location_llm import llm_location_filter
+from app.services.jobsources.role import parse_role_keywords, role_match
+from app.services.jobsources.role_llm import llm_role_filter
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.scoring import corpus_df, match_score
 
@@ -211,26 +213,39 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
     df = corpus_df(list(descriptions))
     resume_vec = _embed_or_none(resume_text) if resume_text else None
 
-    # Deterministic geo filter first; non-remote rejects get one batched
-    # LLM second opinion to rescue locations the rules can't parse.
+    # Deterministic geo + role filters first; rejects get one batched LLM
+    # second opinion each to rescue what the rules can't parse.
+    role_kw = parse_role_keywords(profile.role_domains if profile else None)
     accepted: list[JobPosting] = []
-    borderline: list[JobPosting] = []
+    borderline_loc: list[JobPosting] = []
+    borderline_role: list[JobPosting] = []
     for posting in postings:
-        if location_ok(posting.location, geo):
+        if not location_ok(posting.location, geo):
+            if posting.location and not is_remote_location(posting.location):
+                borderline_loc.append(posting)
+            continue
+        if role_match(posting.title, role_kw) is False:
+            borderline_role.append(posting)
+        else:
             accepted.append(posting)
-        elif posting.location and not is_remote_location(posting.location):
-            borderline.append(posting)
-    stats.filtered = len(postings) - len(accepted) - len(borderline)
-    if borderline:
+
+    if borderline_loc:
         verdicts = llm_location_filter(
-            [p.location or "" for p in borderline],
+            [p.location or "" for p in borderline_loc],
             profile.target_locations if profile else "",
         )
         if verdicts is not None:
-            accepted.extend(p for p, keep in zip(borderline, verdicts) if keep)
-            stats.filtered = len(postings) - len(accepted)
-        else:
-            stats.filtered = len(postings) - len(accepted)
+            accepted.extend(p for p, keep in zip(borderline_loc, verdicts) if keep)
+
+    if borderline_role:
+        verdicts = llm_role_filter(
+            [(p.title, org.name) for p in borderline_role],
+            profile.role_domains if profile else "",
+        )
+        if verdicts is not None:
+            accepted.extend(p for p, keep in zip(borderline_role, verdicts) if keep)
+
+    stats.filtered = len(postings) - len(accepted)
 
     for posting in accepted:
         listing, created = upsert_listing(session, org, adapter.name, posting)

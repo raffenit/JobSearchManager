@@ -45,8 +45,11 @@ def _embed_once(provider: LLMProvider, texts: list[str]) -> list[list[float]]:
         "input": texts,
     }
     response = httpx.post(url, headers=headers, json=payload, timeout=60.0)
-    if response.status_code == 429:
-        time.sleep(20)
+    # 429s are per-minute quota — back off progressively, up to ~3 tries.
+    for wait in (20.0, 45.0):
+        if response.status_code != 429:
+            break
+        time.sleep(wait)
         response = httpx.post(url, headers=headers, json=payload, timeout=60.0)
     if response.status_code == 429:
         raise RuntimeError(f"{provider.name}: HTTP 429")
