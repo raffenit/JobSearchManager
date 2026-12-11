@@ -6,11 +6,13 @@ import { DashboardView } from './views/DashboardView'
 import { InboxView } from './views/InboxView'
 import { JobsView } from './views/JobsView'
 import { PipelineView } from './views/PipelineView'
+import { ProfileView } from './views/ProfileView'
 
-type Tab = 'dashboard' | 'pipeline' | 'jobs' | 'inbox'
+type Tab = 'dashboard' | 'profile' | 'pipeline' | 'jobs' | 'inbox'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'profile', label: 'Profile' },
   { id: 'pipeline', label: 'Tracked' },
   { id: 'jobs', label: 'Discover' },
   { id: 'inbox', label: 'Email' },
@@ -23,6 +25,7 @@ export default function App() {
   const [threads, setThreads] = useState<Thread[]>([])
   const [threadsError, setThreadsError] = useState<string | null>(null)
   const [pendingReview, setPendingReview] = useState(0)
+  const [reviewSignal, setReviewSignal] = useState(0)
   const pipeline = useApplications()
 
   useEffect(() => {
@@ -63,14 +66,20 @@ export default function App() {
               }`}
             >
               {label}
-              {id === 'inbox' && pendingReview > 0 && (
-                <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs font-medium text-white">
-                  {pendingReview}
-                </span>
-              )}
             </button>
           ))}
         </nav>
+        {pendingReview > 0 && (
+          <button
+            onClick={() => {
+              setTab('inbox')
+              setReviewSignal((n) => n + 1)
+            }}
+            className="ml-auto rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-black transition-colors hover:bg-amber-400"
+          >
+            Review ({pendingReview})
+          </button>
+        )}
       </header>
       <main className="flex-1">
         {tab === 'dashboard' && (
@@ -81,6 +90,7 @@ export default function App() {
             error={pipeline.error ?? threadsError}
           />
         )}
+        {tab === 'profile' && <ProfileView />}
         {tab === 'pipeline' && (
           <PipelineView
             applications={pipeline.applications}
@@ -91,7 +101,7 @@ export default function App() {
             onCreate={pipeline.create}
           />
         )}
-        {tab === 'inbox' && <InboxView />}
+        {tab === 'inbox' && <InboxView reviewSignal={reviewSignal} />}
         {tab === 'jobs' && <JobsView />}
       </main>
     </div>

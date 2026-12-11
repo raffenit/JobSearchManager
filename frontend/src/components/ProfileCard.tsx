@@ -7,6 +7,12 @@ interface ProfileForm {
   company_size_pref: string
   employment_types: string
   notes: string
+  full_name: string
+  phone: string
+  linkedin_url: string
+  portfolio_url: string
+  salary_expectation: string
+  work_authorization: string
 }
 
 const EMPTY: ProfileForm = {
@@ -15,6 +21,12 @@ const EMPTY: ProfileForm = {
   company_size_pref: '',
   employment_types: '',
   notes: '',
+  full_name: '',
+  phone: '',
+  linkedin_url: '',
+  portfolio_url: '',
+  salary_expectation: '',
+  work_authorization: '',
 }
 
 export function ProfileCard() {
@@ -37,6 +49,12 @@ export function ProfileCard() {
             company_size_pref: profile.company_size_pref ?? '',
             employment_types: profile.employment_types ?? '',
             notes: profile.notes ?? '',
+            full_name: profile.full_name ?? '',
+            phone: profile.phone ?? '',
+            linkedin_url: profile.linkedin_url ?? '',
+            portfolio_url: profile.portfolio_url ?? '',
+            salary_expectation: profile.salary_expectation ?? '',
+            work_authorization: profile.work_authorization ?? '',
           })
         }
       })
@@ -57,6 +75,12 @@ export function ProfileCard() {
         company_size_pref: form.company_size_pref || null,
         employment_types: form.employment_types || null,
         notes: form.notes || null,
+        full_name: form.full_name || null,
+        phone: form.phone || null,
+        linkedin_url: form.linkedin_url || null,
+        portfolio_url: form.portfolio_url || null,
+        salary_expectation: form.salary_expectation || null,
+        work_authorization: form.work_authorization || null,
       })
       setEmail(profile.email)
       setNotice('Profile saved')
@@ -109,6 +133,16 @@ export function ProfileCard() {
             {field('role_domains', 'Role domains', 'e.g. medical device, med informatics, image analysis')}
             {field('company_size_pref', 'Company size', 'e.g. small to medium')}
             {field('employment_types', 'Employment types', 'e.g. contract, contract-to-hire, part-time, full-time')}
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {field('full_name', 'Full name', 'as it should appear on applications')}
+            {field('phone', 'Phone', 'optional')}
+            {field('salary_expectation', 'Salary expectation', 'e.g. $120k+, contract rate')}
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {field('linkedin_url', 'LinkedIn URL', 'https://linkedin.com/in/…')}
+            {field('portfolio_url', 'Portfolio / linktree', 'optional')}
+            {field('work_authorization', 'Work authorization', 'e.g. US citizen, no sponsorship needed')}
           </div>
           {field('notes', 'Notes', 'anything else the matcher should know', true)}
           <div className="flex items-center gap-3">

@@ -44,6 +44,15 @@ def _migrate_sqlite(engine) -> None:
         },
         "userprofile": {
             "employment_types": "TEXT",
+            "full_name": "TEXT",
+            "phone": "TEXT",
+            "linkedin_url": "TEXT",
+            "portfolio_url": "TEXT",
+            "salary_expectation": "TEXT",
+            "work_authorization": "TEXT",
+            "resume_filename": "TEXT",
+            "resume_text": "TEXT",
+            "resume_uploaded_at": "DATETIME",
         },
     }
     with engine.connect() as conn:

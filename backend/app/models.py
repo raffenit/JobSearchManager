@@ -154,6 +154,19 @@ class UserProfile(SQLModel, table=True):
     company_size_pref: Optional[str] = None  # e.g. "small to medium"
     employment_types: Optional[str] = None  # e.g. "contract, part-time, full-time"
     notes: Optional[str] = None
+    # Contact/identity fields — used by cover letters, resume headers, and
+    # application forms later.
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    linkedin_url: Optional[str] = None
+    portfolio_url: Optional[str] = None
+    salary_expectation: Optional[str] = None
+    work_authorization: Optional[str] = None
+    # Master resume: raw file kept under DATA_DIR/resumes/, extracted text
+    # here so the matcher/tailoring features can use it without re-parsing.
+    resume_filename: Optional[str] = None
+    resume_text: Optional[str] = None
+    resume_uploaded_at: Optional[datetime] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -241,6 +254,14 @@ class ProfileRead(SQLModel):
     company_size_pref: Optional[str]
     employment_types: Optional[str]
     notes: Optional[str]
+    full_name: Optional[str]
+    phone: Optional[str]
+    linkedin_url: Optional[str]
+    portfolio_url: Optional[str]
+    salary_expectation: Optional[str]
+    work_authorization: Optional[str]
+    resume_filename: Optional[str]
+    resume_uploaded_at: Optional[datetime]
     updated_at: datetime
 
 
@@ -251,6 +272,18 @@ class ProfileUpdate(SQLModel):
     company_size_pref: Optional[str] = None
     employment_types: Optional[str] = None
     notes: Optional[str] = None
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    linkedin_url: Optional[str] = None
+    portfolio_url: Optional[str] = None
+    salary_expectation: Optional[str] = None
+    work_authorization: Optional[str] = None
+
+
+class ResumeRead(SQLModel):
+    filename: Optional[str]
+    uploaded_at: Optional[datetime]
+    text: Optional[str]
 
 
 class TrackedOrgRead(SQLModel):

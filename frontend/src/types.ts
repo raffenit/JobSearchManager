@@ -63,7 +63,21 @@ export interface UserProfile {
   company_size_pref: string | null
   employment_types: string | null
   notes: string | null
+  full_name: string | null
+  phone: string | null
+  linkedin_url: string | null
+  portfolio_url: string | null
+  salary_expectation: string | null
+  work_authorization: string | null
+  resume_filename: string | null
+  resume_uploaded_at: string | null
   updated_at: string
+}
+
+export interface ResumeInfo {
+  filename: string | null
+  uploaded_at: string | null
+  text: string | null
 }
 
 export interface JobListing {

@@ -5,6 +5,7 @@ import type {
   ListingStatus,
   MailSource,
   Message,
+  ResumeInfo,
   Thread,
   TrackedOrg,
   UserProfile,
@@ -108,4 +109,14 @@ export const api = {
   getProfile: () => request<UserProfile | null>('/profile'),
   saveProfile: (input: Partial<Omit<UserProfile, 'id' | 'updated_at'>>) =>
     request<UserProfile>('/profile', { method: 'PUT', body: JSON.stringify(input) }),
+  uploadResume: async (file: File): Promise<UserProfile> => {
+    const form = new FormData()
+    form.append('file', file)
+    const response = await fetch(`${BASE}/profile/resume`, { method: 'POST', body: form })
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status}): ${await response.text()}`)
+    }
+    return response.json() as Promise<UserProfile>
+  },
+  getResume: () => request<ResumeInfo>('/profile/resume'),
 }

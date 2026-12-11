@@ -3,7 +3,6 @@ import { api } from '../api'
 import type { Application, Message, Thread } from '../types'
 import { SourceBadge } from '../components/badges'
 import { GmailBar, type GmailStatus } from '../components/GmailBar'
-import { TrackedOrgs } from '../components/TrackedOrgs'
 
 function timeAgo(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
@@ -13,7 +12,7 @@ function timeAgo(iso: string): string {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
-export function InboxView() {
+export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
   const [threads, setThreads] = useState<Thread[]>([])
   const [applications, setApplications] = useState<Application[]>([])
   const [gmail, setGmail] = useState<GmailStatus | null>(null)
@@ -24,6 +23,12 @@ export function InboxView() {
   const [connecting, setConnecting] = useState(false)
   const [unlinkedOnly, setUnlinkedOnly] = useState(false)
   const [reviewOnly, setReviewOnly] = useState(false)
+
+  // Header "Review (N)" button bumps reviewSignal — jump straight into
+  // the pending-review queue.
+  useEffect(() => {
+    if (reviewSignal > 0) setReviewOnly(true)
+  }, [reviewSignal])
 
   const loadThreads = useCallback(async () => {
     const [threadData, appData, gmailData] = await Promise.all([
@@ -107,8 +112,6 @@ export function InboxView() {
           </label>
         </div>
       </div>
-
-      <TrackedOrgs onChanged={loadThreads} />
 
       {notice && <p className="text-sm text-emerald-400">{notice}</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
