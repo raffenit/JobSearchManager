@@ -6,11 +6,20 @@ interface DraftProvider {
   name: string
   base_url: string
   model: string
+  embedding_model: string
+  embedding_batch: boolean
   api_key: string
 }
 
 function toDraft(p: LLMProviderSetting): DraftProvider {
-  return { name: p.name, base_url: p.base_url, model: p.model, api_key: '' }
+  return {
+    name: p.name,
+    base_url: p.base_url,
+    model: p.model,
+    embedding_model: p.embedding_model ?? '',
+    embedding_batch: p.embedding_batch ?? false,
+    api_key: '',
+  }
 }
 
 export function LlmProviders() {
@@ -103,8 +112,9 @@ export function LlmProviders() {
           return (
             <div
               key={i}
-              className="grid grid-cols-[auto_1fr] items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950 p-2 md:grid-cols-[2rem_8rem_1fr_1fr_10rem_auto]"
+              className="rounded-lg border border-neutral-800 bg-neutral-950 p-2 md:grid md:grid-cols-[2rem_8rem_1fr_1fr_10rem_auto] md:items-center md:gap-2"
             >
+              <div className="flex flex-col gap-2 md:contents">
               <span className="text-xs text-neutral-500">{i + 1}.</span>
               <input
                 value={p.name}
@@ -138,6 +148,24 @@ export function LlmProviders() {
               >
                 remove
               </button>
+              </div>
+              <div className="mt-2 flex items-center gap-3 md:col-span-6 md:mt-0">
+                <input
+                  value={p.embedding_model}
+                  onChange={(e) => update(i, { embedding_model: e.target.value })}
+                  placeholder="embedding model (optional)"
+                  className="flex-1 rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+                />
+                <label className="flex items-center gap-1.5 text-xs text-neutral-400">
+                  <input
+                    type="checkbox"
+                    checked={p.embedding_batch}
+                    onChange={(e) => update(i, { embedding_batch: e.target.checked })}
+                    className="accent-sky-500"
+                  />
+                  batch embeddings
+                </label>
+              </div>
             </div>
           )
         })}
@@ -148,7 +176,14 @@ export function LlmProviders() {
           onClick={() =>
             setDraft((rows) => [
               ...(rows ?? []),
-              { name: '', base_url: '', model: '', api_key: '' },
+              {
+                name: '',
+                base_url: '',
+                model: '',
+                embedding_model: '',
+                embedding_batch: false,
+                api_key: '',
+              },
             ])
           }
           className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800"

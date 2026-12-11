@@ -51,6 +51,9 @@ class LLMProvider:
     api_key: str
     model: str
     embedding_model: str = ""
+    # Opt-in: use the provider's native batch embeddings endpoint
+    # (Gemini batchEmbedContents) for higher throughput on paid tiers.
+    embedding_batch: bool = False
 
     @property
     def chat_url(self) -> str:
@@ -75,6 +78,7 @@ def _parse_provider_entries(entries: Any) -> list[LLMProvider]:
                 api_key=str(entry.get("api_key") or ""),
                 model=model,
                 embedding_model=str(entry.get("embedding_model") or ""),
+                embedding_batch=bool(entry.get("embedding_batch") or False),
             )
         )
     return providers

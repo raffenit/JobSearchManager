@@ -382,6 +382,8 @@ class LLMProviderEntry(SQLModel):
     base_url: str
     api_key: str = ""
     model: str
+    embedding_model: str = ""
+    embedding_batch: bool = False
 
 
 class LLMSettingsUpdate(SQLModel):

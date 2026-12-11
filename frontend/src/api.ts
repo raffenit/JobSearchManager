@@ -158,6 +158,13 @@ export const api = {
   },
   getResume: () => request<ResumeInfo>('/profile/resume'),
   getLlmSettings: () => request<LLMSettings>('/profile/llm'),
-  saveLlmSettings: (providers: { name: string; base_url: string; api_key: string; model: string }[]) =>
+  saveLlmSettings: (providers: {
+    name: string
+    base_url: string
+    api_key: string
+    model: string
+    embedding_model?: string
+    embedding_batch?: boolean
+  }[]) =>
     request<LLMSettings>('/profile/llm', { method: 'PUT', body: JSON.stringify({ providers }) }),
 }

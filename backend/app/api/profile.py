@@ -126,6 +126,8 @@ def _public_provider(p: dict) -> dict:
         "name": p.get("name", ""),
         "base_url": p.get("base_url", ""),
         "model": p.get("model", ""),
+        "embedding_model": p.get("embedding_model", ""),
+        "embedding_batch": bool(p.get("embedding_batch") or False),
         "api_key": _mask_key(key),
         "key_set": bool(key),
     }
@@ -189,6 +191,8 @@ def save_llm_settings(
                 "base_url": entry.base_url.strip().rstrip("/"),
                 "api_key": key,
                 "model": entry.model.strip(),
+                "embedding_model": entry.embedding_model.strip(),
+                "embedding_batch": entry.embedding_batch,
             }
         )
 

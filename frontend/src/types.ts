@@ -136,6 +136,10 @@ export interface LLMProviderSetting {
   name: string
   base_url: string
   model: string
+  /** Embeddings model override; empty = provider default. */
+  embedding_model: string
+  /** Opt-in: native batch embeddings endpoint (Gemini paid tiers). */
+  embedding_batch: boolean
   /** Masked display value; submit it back unchanged to keep the stored key. */
   api_key: string
   key_set: boolean

@@ -11,6 +11,7 @@ callers fall back to keyword scoring.
 
 import logging
 import math
+import re
 import time
 from typing import Any
 
@@ -35,7 +36,49 @@ def _embedding_model(provider: LLMProvider) -> str:
     return provider.model
 
 
+def _embed_batch_google(provider: LLMProvider, texts: list[str]) -> list[list[float]]:
+    """Gemini-native batchEmbedContents — higher throughput on paid tiers.
+
+    Opt-in via provider.embedding_batch; uses the native v1beta endpoint
+    (not the OpenAI-compat shim) so it needs a generativelanguage host.
+    """
+    model = _embedding_model(provider)
+    # .../v1beta/openai/ → .../v1beta  (native REST root)
+    native = re.sub(r"/openai/?$", "", provider.base_url.rstrip("/"))
+    url = f"{native}/models/{model}:batchEmbedContents"
+    headers = {"Content-Type": "application/json"}
+    if provider.api_key:
+        headers["x-goog-api-key"] = provider.api_key
+    payload = {
+        "requests": [
+            {
+                "model": f"models/{model}",
+                "content": {"parts": [{"text": t}]},
+            }
+            for t in texts
+        ]
+    }
+    response = httpx.post(url, headers=headers, json=payload, timeout=120.0)
+    for wait in (20.0, 45.0):
+        if response.status_code != 429:
+            break
+        time.sleep(wait)
+        response = httpx.post(url, headers=headers, json=payload, timeout=120.0)
+    if response.status_code == 429:
+        raise RuntimeError(f"{provider.name}: HTTP 429")
+    if response.status_code >= 500:
+        raise RuntimeError(f"{provider.name}: HTTP {response.status_code}")
+    response.raise_for_status()
+    rows = response.json().get("embeddings") or []
+    vectors = [r.get("values") or r.get("embedding") for r in rows]
+    if len(vectors) != len(texts) or any(not isinstance(v, list) for v in vectors):
+        raise RuntimeError(f"{provider.name}: malformed batch embeddings response")
+    return vectors
+
+
 def _embed_once(provider: LLMProvider, texts: list[str]) -> list[list[float]]:
+    if provider.embedding_batch and "generativelanguage.googleapis.com" in provider.base_url:
+        return _embed_batch_google(provider, texts)
     url = f"{provider.base_url.rstrip('/')}/embeddings"
     headers = {"Content-Type": "application/json"}
     if provider.api_key:
