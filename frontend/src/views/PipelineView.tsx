@@ -106,7 +106,18 @@ export function PipelineView({
                   <li key={app.id} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-sm font-medium">{app.role}</p>
+                        {app.url ? (
+                          <a
+                            href={app.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-sm font-medium text-sky-300 hover:text-sky-200"
+                          >
+                            {app.role} ↗
+                          </a>
+                        ) : (
+                          <p className="text-sm font-medium">{app.role}</p>
+                        )}
                         <p className="text-xs text-neutral-400">{app.company}</p>
                       </div>
                       <StageBadge stage={app.stage} />
