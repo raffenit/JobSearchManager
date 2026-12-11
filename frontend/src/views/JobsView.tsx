@@ -57,7 +57,7 @@ export function JobsView() {
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Job listings</h2>
+        <h2 className="text-lg font-semibold">Discover</h2>
         <button
           onClick={() => void poll()}
           disabled={polling}

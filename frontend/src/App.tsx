@@ -7,19 +7,22 @@ import { InboxView } from './views/InboxView'
 import { JobsView } from './views/JobsView'
 import { PipelineView } from './views/PipelineView'
 
-type Tab = 'dashboard' | 'pipeline' | 'inbox' | 'jobs'
+type Tab = 'dashboard' | 'pipeline' | 'jobs' | 'inbox'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'pipeline', label: 'Pipeline' },
-  { id: 'inbox', label: 'Inbox' },
-  { id: 'jobs', label: 'Jobs' },
+  { id: 'pipeline', label: 'Tracked' },
+  { id: 'jobs', label: 'Discover' },
+  { id: 'inbox', label: 'Email' },
 ]
+
+const REVIEW_POLL_MS = 60_000
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard')
   const [threads, setThreads] = useState<Thread[]>([])
   const [threadsError, setThreadsError] = useState<string | null>(null)
+  const [pendingReview, setPendingReview] = useState(0)
   const pipeline = useApplications()
 
   useEffect(() => {
@@ -29,6 +32,19 @@ export default function App() {
       .catch((err: unknown) =>
         setThreadsError(err instanceof Error ? err.message : 'Failed to load threads'),
       )
+  }, [])
+
+  // Unclassified-email badge on the Email tab — polls so new borderline
+  // mail surfaces without a manual refresh.
+  useEffect(() => {
+    const load = () =>
+      api
+        .listThreads({ review: 'pending' })
+        .then((t) => setPendingReview(t.length))
+        .catch(() => {})
+    load()
+    const id = setInterval(load, REVIEW_POLL_MS)
+    return () => clearInterval(id)
   }, [])
 
   return (
@@ -47,6 +63,11 @@ export default function App() {
               }`}
             >
               {label}
+              {id === 'inbox' && pendingReview > 0 && (
+                <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs font-medium text-white">
+                  {pendingReview}
+                </span>
+              )}
             </button>
           ))}
         </nav>

@@ -60,7 +60,7 @@ export function PipelineView({
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Pipeline</h2>
+        <h2 className="text-lg font-semibold">Tracked</h2>
         <button
           onClick={() => setShowForm((v) => !v)}
           className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 focus-visible:outline-2 focus-visible:outline-sky-400"
