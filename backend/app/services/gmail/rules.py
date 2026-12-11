@@ -99,7 +99,15 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     r"turned off (?:your |this )?job alerts?|disabled job alerts?|"
     r"job alerts?[^.]{0,80}(?:created|set up|confirmed|activated)|"
     r"(?:created|set up|confirmed|activated)[^.]{0,40}job alerts?|"
-    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b",
+    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*|"
+    # Paid research/survey recruitment — "earn $85 for a 30-min
+    # interview" is a user study, not a job.
+    # Lookaheads keep real pay in job ads: "$18/hr", "$120k/year",
+    # "$120,000" are salaries; "$85" one-time is a research stipend.
+    r"earn\s*\$(?![\d,.]*\s*(?:k|m|/|per)\b)(?!\d{1,3}(?:,\d{3})+|\d{4,})|"
+    r"get paid (?:to|for)|paid (?:survey|interview|study|"
+    r"research|focus ?group|usability)|user research (?:study|"
+    r"participant)|\$\d[\d,]*[^.]{0,40}(?:interview|survey|study))\b",
     re.IGNORECASE,
 )
 

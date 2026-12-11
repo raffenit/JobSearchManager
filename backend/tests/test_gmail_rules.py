@@ -181,6 +181,22 @@ class TestIsJobRelated:
             "Got a special one incoming Patreon",
         )
 
+    def test_paid_research_recruitment_dropped(self) -> None:
+        # "Earn $85 for a 30-min interview" is a user study, not a job.
+        assert not is_job_related(
+            "dhairya.sharma@crossinghurdles.com",
+            "Earn $85 | Software Developers: Interview on AI Assistant "
+            "Integrations",
+            "Share what you shipped in a 30-minute remote interview",
+        )
+        # Hourly/annual rates are real job ads, not research recruitment.
+        assert is_job_related(
+            "jobs@acme.com", "Warehouse job — Earn $18/hr", ""
+        )
+        assert is_job_related(
+            "jobs@acme.com", "Software Engineer job — Earn $120k/year", ""
+        )
+
     def test_non_job_consumer_domain_classes(self) -> None:
         # One representative per blocked consumer class — subject carries a
         # job keyword so only the domain block keeps it out.
