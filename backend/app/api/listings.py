@@ -2,6 +2,7 @@
 
 import threading
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
@@ -14,11 +15,14 @@ from app.models import (
     JobListingRead,
     JobSource,
     ListingStatus,
+    TrackedOrg,
     UserProfile,
     utcnow,
 )
+from app.services.jobsources.base import JobPosting, make_client
 from app.services.jobsources.fetch_page import fetch_posting_text
 from app.services.jobsources.poller import PollStats, poll_all
+from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.scoring import match_score
 
 router = APIRouter(prefix="/listings", tags=["listings"])
@@ -92,6 +96,30 @@ def enrich_status() -> dict:
     return dict(_enrich_state)
 
 
+def _describe_listing(
+    listing: JobListing, orgs: dict[int, TrackedOrg], client: httpx.Client
+) -> str | None:
+    """Prefer the source adapter's structured describe; fall back to page fetch."""
+    org = orgs.get(listing.tracked_org_id) if listing.tracked_org_id else None
+    careers_url = getattr(org, "careers_url", None)
+    if careers_url and listing.external_id:
+        adapter = detect_adapter(careers_url)
+        describe = getattr(adapter, "describe", None)
+        if describe is not None:
+            posting = JobPosting(
+                external_id=listing.external_id,
+                title=listing.title,
+                url=listing.url,
+            )
+            try:
+                text = describe(careers_url, posting, client=client)
+                if text:
+                    return text
+            except Exception:
+                pass  # fall through to generic page fetch
+    return fetch_posting_text(listing.url)
+
+
 def _enrich_worker() -> None:
     from app.db import engine
 
@@ -99,6 +127,7 @@ def _enrich_worker() -> None:
         with Session(engine) as session:
             profile = session.exec(select(UserProfile)).first()
             resume_text = profile.resume_text if profile else None
+            orgs = {o.id: o for o in session.exec(select(TrackedOrg)).all()}
             listings = session.exec(
                 select(JobListing).where(
                     JobListing.description.is_(None),
@@ -106,19 +135,23 @@ def _enrich_worker() -> None:
                 )
             ).all()
             _enrich_state["total"] = len(listings)
-            for listing in listings:
-                try:
-                    text = fetch_posting_text(listing.url)
-                    if text:
-                        listing.description = text[:20000]
-                    if text and resume_text:
-                        listing.match_score = match_score(text, resume_text)
-                    session.add(listing)
-                except Exception:
-                    _enrich_state["errors"] += 1
-                _enrich_state["done"] += 1
-                if _enrich_state["done"] % 10 == 0:
-                    session.commit()
+            client = make_client()
+            try:
+                for listing in listings:
+                    try:
+                        text = _describe_listing(listing, orgs, client)
+                        if text:
+                            listing.description = text[:20000]
+                        if text and resume_text:
+                            listing.match_score = match_score(text, resume_text)
+                        session.add(listing)
+                    except Exception:
+                        _enrich_state["errors"] += 1
+                    _enrich_state["done"] += 1
+                    if _enrich_state["done"] % 10 == 0:
+                        session.commit()
+            finally:
+                client.close()
             session.commit()
     finally:
         with _enrich_lock:
