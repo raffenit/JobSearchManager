@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Application, Thread } from '../types'
+import type { Application, Message, Thread } from '../types'
 import { SourceBadge } from '../components/badges'
 import { GmailBar, type GmailStatus } from '../components/GmailBar'
 import { TrackedOrgs } from '../components/TrackedOrgs'
@@ -136,6 +136,62 @@ export function InboxView() {
   )
 }
 
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  danger,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  danger?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className={`rounded-md p-1 disabled:opacity-50 ${
+        danger
+          ? 'text-neutral-500 hover:bg-red-950 hover:text-red-300'
+          : 'text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+const ChevronIcon = ({ open }: { open: boolean }) => (
+  <svg
+    viewBox="0 0 16 16"
+    className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M4 6l4 4 4-4" />
+  </svg>
+)
+
+const TrashIcon = () => (
+  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.5 6.5v5M9.5 6.5v5" />
+  </svg>
+)
+
+const CheckIcon = () => (
+  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 8.5l3.5 3.5L13 4.5" />
+  </svg>
+)
+
 function ThreadRow({
   thread,
   applications,
@@ -148,6 +204,10 @@ function ThreadRow({
   onReview: (verdict: 'relevant' | 'junk') => Promise<void>
 }) {
   const [reviewing, setReviewing] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [messages, setMessages] = useState<Message[] | null>(null)
+  const [msgsLoading, setMsgsLoading] = useState(false)
+  const [msgsError, setMsgsError] = useState<string | null>(null)
 
   const submitReview = async (verdict: 'relevant' | 'junk') => {
     setReviewing(true)
@@ -157,6 +217,25 @@ function ThreadRow({
       setReviewing(false)
     }
   }
+
+  const toggleExpand = async () => {
+    if (expanded) {
+      setExpanded(false)
+      return
+    }
+    setExpanded(true)
+    if (messages !== null) return
+    setMsgsLoading(true)
+    setMsgsError(null)
+    try {
+      setMessages(await api.listMessages(thread.id))
+    } catch (err) {
+      setMsgsError(err instanceof Error ? err.message : 'Failed to load messages')
+    } finally {
+      setMsgsLoading(false)
+    }
+  }
+
   const linkedApp =
     thread.application_id == null
       ? null
@@ -184,37 +263,46 @@ function ThreadRow({
             {linkedApp ? `${linkedApp.company} — ${linkedApp.role}` : `app #${thread.application_id}`}
           </span>
         )}
-        {!thread.needs_review && (
-          <button
-            onClick={() => void submitReview('junk')}
-            disabled={reviewing}
-            title="Hide this thread and label it junk for classifier training"
-            className="rounded-md px-2 py-0.5 text-xs text-neutral-500 hover:bg-red-950 hover:text-red-300 disabled:opacity-50"
+        <span className="ml-auto flex items-center gap-1">
+          {!thread.needs_review && (
+            <IconButton
+              label="Mark as junk"
+              onClick={() => void submitReview('junk')}
+              disabled={reviewing}
+              danger
+            >
+              <TrashIcon />
+            </IconButton>
+          )}
+          <IconButton
+            label={expanded ? 'Collapse email' : 'Read full email'}
+            onClick={() => void toggleExpand()}
           >
-            {reviewing ? 'Saving…' : 'Junk'}
-          </button>
-        )}
-        <span className="ml-auto text-xs text-neutral-500">{timeAgo(thread.last_message_at)}</span>
+            <ChevronIcon open={expanded} />
+          </IconButton>
+          <span className="ml-1 text-xs text-neutral-500">{timeAgo(thread.last_message_at)}</span>
+        </span>
       </div>
       {thread.needs_review && (
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-1.5">
           <span className="rounded-full bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
             unsure — score {thread.match_score}
           </span>
-          <button
+          <IconButton
+            label="Mark relevant"
             onClick={() => void submitReview('relevant')}
             disabled={reviewing}
-            className="rounded-md bg-emerald-700 px-2 py-0.5 text-xs font-medium hover:bg-emerald-600 disabled:opacity-50"
           >
-            {reviewing ? 'Saving…' : 'Relevant'}
-          </button>
-          <button
+            <CheckIcon />
+          </IconButton>
+          <IconButton
+            label="Mark junk"
             onClick={() => void submitReview('junk')}
             disabled={reviewing}
-            className="rounded-md bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+            danger
           >
-            Junk
-          </button>
+            <TrashIcon />
+          </IconButton>
         </div>
       )}
       <p className="mt-2 text-sm font-medium">{thread.subject}</p>
@@ -222,6 +310,22 @@ function ThreadRow({
         {thread.counterpart ?? 'Unknown sender'}
         {thread.snippet ? ` — ${thread.snippet}` : ''}
       </p>
+      {expanded && (
+        <div className="mt-3 flex flex-col gap-3 border-t border-neutral-800 pt-3">
+          {msgsLoading && <p className="text-xs text-neutral-500">Loading messages…</p>}
+          {msgsError && <p className="text-xs text-red-400">{msgsError}</p>}
+          {messages?.map((m) => (
+            <div key={m.id}>
+              <p className="text-xs text-neutral-500">
+                {m.sender} · {timeAgo(m.sent_at)}
+              </p>
+              <pre className="mt-1 max-h-96 overflow-y-auto whitespace-pre-wrap rounded-lg bg-neutral-950 p-3 text-xs text-neutral-300">
+                {m.body_text ?? '(no text body)'}
+              </pre>
+            </div>
+          ))}
+        </div>
+      )}
     </li>
   )
 }
