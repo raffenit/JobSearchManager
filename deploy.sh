@@ -37,5 +37,10 @@ case "$style" in
     ;;
 esac
 
-echo "Compose: ${compose_args[*]}"
+# No args → build and start detached. Any args pass through to compose.
+if [[ $# -eq 0 ]]; then
+  set -- up -d --build
+fi
+
+echo "Compose: ${compose_args[*]} $*"
 docker compose "${compose_args[@]}" "$@"
