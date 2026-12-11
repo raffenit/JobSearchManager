@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.db import get_session
@@ -10,6 +10,8 @@ from app.models import (
     ApplicationUpdate,
     utcnow,
 )
+from app.services.ai import llm_available
+from app.services.ai.analysis import analyze_application
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -70,6 +72,31 @@ def update_application(
     session.add(application)
     session.commit()
     session.refresh(application)
+    return application
+
+
+@router.post("/{application_id}/analyze", response_model=Application)
+def analyze_match(
+    application_id: int,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session),
+) -> Application:
+    """Kick off resume-match analysis in the background.
+
+    LLM calls take tens of seconds on local models, so this returns
+    immediately with match_analysis.status="running"; the UI polls the
+    application until status is done/error.
+    """
+    application = session.get(Application, application_id)
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found")
+    if not llm_available():
+        raise HTTPException(status_code=503, detail="no LLM provider configured")
+    application.match_analysis = {"status": "running", "started_at": utcnow().isoformat()}
+    session.add(application)
+    session.commit()
+    session.refresh(application)
+    background_tasks.add_task(analyze_application, application_id)
     return application
 
 

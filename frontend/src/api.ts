@@ -54,6 +54,9 @@ export const api = {
     request<Application>(`/applications/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteApplication: (id: number) =>
     request<void>(`/applications/${id}`, { method: 'DELETE' }),
+  getApplication: (id: number) => request<Application>(`/applications/${id}`),
+  analyzeApplication: (id: number) =>
+    request<Application>(`/applications/${id}/analyze`, { method: 'POST' }),
 
   listThreads: (opts?: {
     source?: MailSource

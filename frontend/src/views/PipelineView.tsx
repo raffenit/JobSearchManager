@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { ApplicationInput } from '../api'
+import { api, type ApplicationInput } from '../api'
 import type { Application, ApplicationKind, ApplicationStage } from '../types'
 import { STAGE_LABELS, STAGE_ORDER, STAFFING_STAGE_ORDER } from '../components/badges'
+import { MatchReport } from '../components/MatchReport'
 
 interface PipelineViewProps {
   applications: Application[]
@@ -10,6 +11,8 @@ interface PipelineViewProps {
   onStageChange: (id: number, stage: ApplicationStage) => Promise<void>
   onDelete: (id: number) => Promise<void>
   onCreate: (input: ApplicationInput) => Promise<void>
+  /** Called after a match analysis settles so cards refresh. */
+  onChanged?: () => Promise<void>
   /** Restrict the board to one pipeline kind (job applications vs staffing
    * agency engagements). When set, new entries are created with this kind. */
   kind?: ApplicationKind
@@ -24,6 +27,7 @@ export function PipelineView({
   onStageChange,
   onDelete,
   onCreate,
+  onChanged,
   kind,
   title = 'Tracked',
   addLabel = 'Track application',
@@ -33,6 +37,22 @@ export function PipelineView({
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [matchApp, setMatchApp] = useState<Application | null>(null)
+
+  const openMatch = async (app: Application) => {
+    setActionError(null)
+    const status = app.match_analysis?.status
+    if (!app.match_analysis || status === 'error') {
+      try {
+        setMatchApp(await api.analyzeApplication(app.id))
+        return
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Analysis failed to start')
+        return
+      }
+    }
+    setMatchApp(app)
+  }
 
   const run = async (id: number, action: () => Promise<void>) => {
     setPendingId(id)
@@ -157,12 +177,19 @@ export function PipelineView({
                         value={app.stage}
                         disabled={pendingId === app.id}
                         onChange={(e) => void run(app.id, () => onStageChange(app.id, e.target.value as ApplicationStage))}
-                        className="flex-1 rounded-md bg-neutral-900 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-50"
+                        className="min-w-0 flex-1 rounded-md bg-neutral-900 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-50"
                       >
                         {stageOrder.map((s) => (
                           <option key={s} value={s}>{STAGE_LABELS[s]}</option>
                         ))}
                       </select>
+                      <button
+                        onClick={() => void openMatch(app)}
+                        title={app.match_analysis?.status === 'done' ? 'View match analysis' : 'Run resume-match analysis'}
+                        className="rounded-md px-2 py-1 text-xs text-sky-400 hover:bg-sky-950 disabled:opacity-50"
+                      >
+                        Match
+                      </button>
                       <button
                         disabled={pendingId === app.id}
                         onClick={() => void run(app.id, () => onDelete(app.id))}
@@ -179,6 +206,14 @@ export function PipelineView({
           )
         })}
       </div>
+
+      {matchApp && (
+        <MatchReport
+          app={matchApp}
+          onClose={() => setMatchApp(null)}
+          onChanged={() => void onChanged?.()}
+        />
+      )}
     </div>
   )
 }

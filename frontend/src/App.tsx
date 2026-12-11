@@ -125,6 +125,7 @@ export default function App() {
             onStageChange={pipeline.setStage}
             onDelete={pipeline.remove}
             onCreate={pipeline.create}
+            onChanged={pipeline.refresh}
             kind="job"
           />
         )}
@@ -136,6 +137,7 @@ export default function App() {
             onStageChange={pipeline.setStage}
             onDelete={pipeline.remove}
             onCreate={pipeline.create}
+            onChanged={pipeline.refresh}
             kind="staffing"
             title="Staffing agencies"
             addLabel="Add agency contact"

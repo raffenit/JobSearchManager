@@ -13,6 +13,32 @@ export type ApplicationKind = 'job' | 'staffing'
 export type MailSource = 'gmail' | 'indeed-alert' | 'linkedin-alert' | 'ats' | 'other'
 export type MessageDirection = 'inbound' | 'outbound'
 
+export type MatchVerdict = 'matched' | 'partial' | 'missing'
+
+export interface MatchRequirement {
+  text: string
+  kind: string
+  category: string
+  verdict: MatchVerdict
+  evidence: string
+}
+
+export interface ResumeItem {
+  text: string
+  verdict: 'used' | 'partial' | 'unused'
+}
+
+export interface MatchAnalysis {
+  status: 'running' | 'done' | 'error'
+  started_at?: string
+  analyzed_at?: string
+  error?: string
+  requirements?: MatchRequirement[]
+  resume_items?: ResumeItem[]
+  summary?: string
+  description_source?: string
+}
+
 export interface Application {
   id: number
   company: string
@@ -23,6 +49,7 @@ export interface Application {
   url: string | null
   location: string | null
   notes: string | null
+  match_analysis: MatchAnalysis | null
   created_at: string
   updated_at: string
 }

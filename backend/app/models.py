@@ -75,6 +75,12 @@ class Application(SQLModel, table=True):
     url: Optional[str] = None
     location: Optional[str] = None
     notes: Optional[str] = None
+    # Resume-match analysis result (JSON): status running/done/error plus
+    # requirements verdicts and resume-item relevance. Written by
+    # services.ai.analysis as a background task.
+    match_analysis: Optional[dict] = Field(
+        default=None, sa_column=Column(JSON)
+    )
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
