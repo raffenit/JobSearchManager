@@ -10,6 +10,7 @@ from enum import Enum
 from typing import Optional
 
 from sqlmodel import Field, Relationship, SQLModel
+from sqlalchemy import JSON, Column
 
 
 def utcnow() -> datetime:
@@ -108,6 +109,16 @@ class Thread(SQLModel, table=True):
     # "other" — structured training signal alongside the verdict.
     junk_reason: Optional[str] = None
     reviewed_at: Optional[datetime] = None
+    # Lane the thread belongs to: "outreach" (human-initiated contact),
+    # "update" (automated notifications), "research" (paid studies —
+    # quarantined from job mail). Computed at ingest by
+    # rules.classify_mail_kind.
+    mail_kind: str = Field(default="update", index=True)
+    # Advisory sketch signals from rules.risk_flags — e.g.
+    # ["payment_requested", "free_email_sender"]. Stored as JSON.
+    risk_flags: Optional[list[str]] = Field(
+        default=None, sa_column=Column(JSON)
+    )
 
     application: Optional[Application] = Relationship(back_populates="threads")
     messages: list["Message"] = Relationship(back_populates="thread")
@@ -207,6 +218,8 @@ class ThreadRead(SQLModel):
     match_score: int = 0
     needs_review: bool = False
     review_verdict: Optional[str] = None
+    mail_kind: str = "update"
+    risk_flags: Optional[list[str]] = None
 
 
 class MessageRead(SQLModel):

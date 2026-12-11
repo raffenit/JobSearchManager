@@ -31,8 +31,10 @@ from app.services.gmail.client import (
 from app.services.gmail.linking import suggest_application
 from app.services.gmail.rules import (
     JOB_SCORE_THRESHOLD,
+    classify_mail_kind,
     classify_sender,
     job_score,
+    risk_flags,
 )
 
 log = logging.getLogger(__name__)
@@ -141,14 +143,23 @@ def _upsert_thread(
         parsed.sender, parsed.subject, parsed.snippet, watched_domains,
         parsed.is_bulk, blocked_domains, blocked_emails,
     )
+    kind = classify_mail_kind(
+        parsed.sender, parsed.subject, parsed.snippet or "",
+        classify_sender(parsed.sender), watched_domains,
+        blocked_domains, blocked_emails,
+    )
+    flags = risk_flags(parsed.sender, parsed.subject, parsed.snippet or "")
     # Borderline = unclassified sender with a weak-but-nonzero score. These
     # are stored flagged for human review rather than dropped — the verdicts
-    # become the labeled set for tuning the classifier.
+    # become the labeled set for tuning the classifier. Research mail is
+    # stored in its own lane regardless of score — it never mixes with
+    # job threads.
     borderline = (
         0 < score < JOB_SCORE_THRESHOLD
         and classify_sender(parsed.sender) == MailSource.OTHER
+        and kind != "research"
     )
-    if score < JOB_SCORE_THRESHOLD and not borderline:
+    if score < JOB_SCORE_THRESHOLD and not borderline and kind != "research":
         stats.skipped_unrelated += 1
         return
 
@@ -166,6 +177,8 @@ def _upsert_thread(
             last_message_at=parsed.sent_at,
             match_score=score,
             needs_review=borderline,
+            mail_kind=kind,
+            risk_flags=flags or None,
         )
         session.add(thread)
         session.flush()
@@ -179,12 +192,14 @@ def _upsert_thread(
         if parsed.sent_at > thread.last_message_at:
             thread.last_message_at = parsed.sent_at
         thread.match_score = score
+        thread.mail_kind = kind
+        thread.risk_flags = flags or None
         # Promote borderline threads that now score clean; never resurface
         # threads the user already labeled.
         if borderline and thread.review_verdict is None and not thread.needs_review:
             thread.needs_review = True
             stats.queued_for_review += 1
-        elif score >= JOB_SCORE_THRESHOLD:
+        elif score >= JOB_SCORE_THRESHOLD or kind == "research":
             thread.needs_review = False
         stats.threads_updated += 1
 

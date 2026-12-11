@@ -100,14 +100,58 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     r"job alerts?[^.]{0,80}(?:created|set up|confirmed|activated)|"
     r"(?:created|set up|confirmed|activated)[^.]{0,40}job alerts?|"
     r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*|"
-    # Paid research/survey recruitment — "earn $85 for a 30-min
-    # interview" is a user study, not a job.
-    # Lookaheads keep real pay in job ads: "$18/hr", "$120k/year",
-    # "$120,000" are salaries; "$85" one-time is a research stipend.
+    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b",
+    re.IGNORECASE,
+)
+
+# Paid research/survey recruitment — "earn $85 for a 30-min interview" is
+# a user study, not a job. These threads are stored in their own lane
+# (mail_kind="research") rather than scored up or dropped. Lookaheads keep
+# real pay in job ads ("$18/hr", "$120k/year") from matching.
+_RESEARCH_RE = re.compile(
     r"earn\s*\$(?![\d,.]*\s*(?:k|m|/|per)\b)(?!\d{1,3}(?:,\d{3})+|\d{4,})|"
     r"get paid (?:to|for)|paid (?:survey|interview|study|"
     r"research|focus ?group|usability)|user research (?:study|"
-    r"participant)|\$\d[\d,]*[^.]{0,40}(?:interview|survey|study))\b",
+    r"participant)|\$\d[\d,]*[^.]{0,40}(?:interview|survey|study)",
+    re.IGNORECASE,
+)
+
+# Local-part tokens that mark system-generated mail rather than a human
+# hitting send. Token match (not substring) so "jobalerts-noreply" and
+# "messages-noreply" count but "auto" inside "automotive" does not.
+_AUTOMATED_LOCAL_TOKENS = {
+    "noreply", "notification", "notifications", "alert", "alerts",
+    "jobalerts", "newsletter", "marketing", "updates", "update",
+    "mailer", "daemon", "bounce", "system", "bot", "automated",
+}
+
+# Subject patterns that read as automated notifications (confirmations,
+# status changes, digests, scheduling) rather than personal outreach.
+_UPDATE_SUBJECT_RE = re.compile(
+    r"application (?:received|confirmation|update|status)|"
+    r"thank(?:s| you) for (?:your )?application|"
+    r"we(?:'ve| have) received|status update|next steps|"
+    r"job alerts?|new jobs? (?:for|in|matching)|matches? for you|digest|"
+    r"your (?:application|candidacy|interview)|"
+    r"(?:interview|call|screen|assessment|take[- ]home).{0,30}"
+    r"(?:scheduled|confirmed|invitation|reminder)|"
+    r"(?:scheduled|confirmed|invitation|reminder).{0,30}"
+    r"(?:interview|call|screen|assessment)",
+    re.IGNORECASE,
+)
+
+# Subject patterns that read as a human initiating contact — the
+# high-value, high-skepticism lane.
+_OUTREACH_SUBJECT_RE = re.compile(
+    r"i (?:came across|found|saw|noticed) your|came across your|"
+    r"your (?:profile|background|experience|resume|work) (?:caught|"
+    r"impressed|intrigued|stood out)|exciting opportunit|"
+    r"following up|reach(?:ing)? out|wanted to (?:connect|reach)|"
+    r"would you be open|open to (?:a |an |some )?(?:new |contract |"
+    r"remote |flexible )?(?:role|position|opportunity|gig)|"
+    r"quick question|love your|pleased to (?:introduce|share|connect)|"
+    r"introduce you to|contract (?:role|position|opportunity|work)|"
+    r"freelance (?:role|opportunity|project|work)",
     re.IGNORECASE,
 )
 
@@ -267,6 +311,122 @@ def is_job_related(
         from_header, subject, snippet, watched_domains, is_bulk,
         blocked_domains, blocked_emails,
     ) >= JOB_SCORE_THRESHOLD
+
+
+# ---------------------------------------------------------------------------
+# Mail lane + risk classification
+# ---------------------------------------------------------------------------
+
+
+def is_research_mail(
+    from_header: str,
+    subject: str,
+    snippet: str,
+    watched_domains: Container[str] = (),
+    blocked_domains: Container[str] = (),
+    blocked_emails: Container[str] = (),
+) -> bool:
+    """Paid research/survey recruitment from an unclassified sender.
+
+    Stored in its own lane rather than scored as job mail. Watched orgs,
+    user-blocked senders, and known non-job domains are excluded — an
+    explicit watch or block always wins over the research heuristic.
+    """
+    domain = _sender_domain(from_header)
+    if domain and (
+        _domain_matches(domain, watched_domains)
+        or _domain_matches(domain, _NON_JOB_SENDER_DOMAINS)
+        or _domain_matches(domain, blocked_domains)
+    ):
+        return False
+    address = extract_email_address(from_header).lower()
+    if address and address in blocked_emails:
+        return False
+    if classify_sender(from_header) != MailSource.OTHER:
+        return False
+    return bool(
+        _RESEARCH_RE.search(subject or "") or _RESEARCH_RE.search(snippet or "")
+    )
+
+
+def classify_mail_kind(
+    from_header: str,
+    subject: str,
+    snippet: str,
+    source: MailSource,
+    watched_domains: Container[str] = (),
+    blocked_domains: Container[str] = (),
+    blocked_emails: Container[str] = (),
+) -> str:
+    """Which lane the thread belongs to: research | outreach | update.
+
+    outreach = human-initiated contact (the valuable, scam-prone lane);
+    update = automated notifications (ATS confirmations, status changes,
+    alert digests); research = paid studies, quarantined from job mail.
+    """
+    if is_research_mail(
+        from_header, subject, snippet, watched_domains, blocked_domains,
+        blocked_emails,
+    ):
+        return "research"
+    if _OUTREACH_SUBJECT_RE.search(subject or ""):
+        return "outreach"
+    local = _sender_local_part(from_header).lower()
+    local_tokens = [t for t in re.split(r"[^a-z0-9]+", local) if t]
+    automated_sender = any(t in _AUTOMATED_LOCAL_TOKENS for t in local_tokens)
+    if source in (MailSource.ATS, MailSource.INDEED_ALERT) or automated_sender:
+        return "update"
+    if _UPDATE_SUBJECT_RE.search(subject or ""):
+        return "update"
+    return "outreach"
+
+
+# Sketch signals for unsolicited contact — fake-job scams and research
+# mills share these shapes. Flags are advisory chips, not filters.
+_RISK_FLAG_PATTERNS: dict[str, re.Pattern[str]] = {
+    # Asks YOU to send money — the classic advance-fee shape.
+    "payment_requested": re.compile(
+        r"gift ?cards?|wire transfer|upfront (?:fee|payment|cost)|"
+        r"processing fee|purchase (?:a |an )?(?:gift )?card|"
+        r"send (?:us |me )?(?:money|payment|\$)|\$\s*\d[\d,]*\s*"
+        r"(?:fee|deposit|activation)|cash\s?app|zelle|western union|"
+        r"moneygram|pay(?:ing)? (?:a |the )?(?:fee|deposit|activation)",
+        re.IGNORECASE,
+    ),
+    # Asks for credentials/identity — never legitimate at first contact.
+    "sensitive_info_requested": re.compile(
+        r"social security|\bssn\b|routing number|account number|"
+        r"bank (?:account|details|info)|credit card (?:number|details)|"
+        r"card number|password|login credentials|date of birth|\bdob\b|"
+        r"driver'?s license|passport",
+        re.IGNORECASE,
+    ),
+    # Pressure tactics — scarcity/urgency to short-circuit judgment.
+    "urgency_pressure": re.compile(
+        r"act now|limited[- ]time|only \d+ (?:spots|slots|openings|"
+        r"positions|seats)|expires? (?:today|soon|in \d)|last chance|"
+        r"don'?t miss out|hurry\b|immediate action",
+        re.IGNORECASE,
+    ),
+}
+
+# Free webmail senders are inherently unverifiable — a personal address
+# claiming to recruit is weaker evidence than a company domain.
+_FREE_EMAIL_DOMAINS = {
+    "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "aol.com",
+    "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com",
+    "msn.com", "live.com", "comcast.net", "att.net", "sbcglobal.net",
+    "verizon.net", "earthlink.net", "mail.com", "gmx.com",
+}
+
+
+def risk_flags(from_header: str, subject: str, snippet: str) -> list[str]:
+    """Advisory sketch signals for a thread, from subject + snippet."""
+    text = f"{subject or ''}\n{snippet or ''}"
+    flags = [name for name, rx in _RISK_FLAG_PATTERNS.items() if rx.search(text)]
+    if _sender_domain(from_header) in _FREE_EMAIL_DOMAINS:
+        flags.append("free_email_sender")
+    return flags
 
 
 _DOMAIN_JUNK = re.compile(r"[^a-z0-9.-]+")

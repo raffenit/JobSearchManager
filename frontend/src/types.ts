@@ -26,9 +26,19 @@ export interface Application {
 
 export type JunkReason = 'sender' | 'topic' | 'personal' | 'other'
 
+export type MailKind = 'outreach' | 'update' | 'research'
+
+export type RiskFlag =
+  | 'payment_requested'
+  | 'sensitive_info_requested'
+  | 'urgency_pressure'
+  | 'free_email_sender'
+
 export interface Thread {
   id: number
   source: MailSource
+  mail_kind: MailKind
+  risk_flags: RiskFlag[] | null
   subject: string
   counterpart: string | null
   application_id: number | null

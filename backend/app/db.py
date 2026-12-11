@@ -36,6 +36,8 @@ def _migrate_sqlite(engine) -> None:
             "review_verdict": "TEXT",
             "reviewed_at": "DATETIME",
             "junk_reason": "TEXT",
+            "mail_kind": "TEXT NOT NULL DEFAULT 'update'",
+            "risk_flags": "TEXT",
         },
         "trackedorg": {
             "careers_url": "TEXT",

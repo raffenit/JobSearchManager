@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Application, JunkReason, Message, Thread } from '../types'
+import type { Application, JunkReason, MailKind, Message, RiskFlag, Thread } from '../types'
 import { SourceBadge } from '../components/badges'
 import { GmailBar, type GmailStatus } from '../components/GmailBar'
 
@@ -133,19 +133,41 @@ export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
         </p>
       )}
 
-      <ul className="flex flex-col gap-2">
-        {threads.map((thread) => (
-          <ThreadRow
-            key={thread.id}
-            thread={thread}
-            applications={applications}
-            onLink={(appId) => void linkThread(thread.id, appId)}
-            onReview={(verdict, reason, blockDomain) =>
-              reviewThread(thread.id, verdict, reason, blockDomain)
-            }
-          />
-        ))}
-      </ul>
+      {(() => {
+        const sections: { kind: MailKind; title: string; hint: string }[] = [
+          { kind: 'outreach', title: 'Recruiter outreach', hint: 'people reaching out directly' },
+          { kind: 'update', title: 'Job updates', hint: 'automated notifications' },
+          { kind: 'research', title: 'Paid research', hint: 'user studies — not jobs' },
+        ]
+        return sections.map(({ kind, title, hint }) => {
+          const items = threads.filter((t) => t.mail_kind === kind)
+          if (items.length === 0) return null
+          return (
+            <section key={kind} className="flex flex-col gap-2">
+              <h3 className="flex items-baseline gap-2 text-sm font-medium text-neutral-300">
+                {title}
+                <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
+                  {items.length}
+                </span>
+                <span className="text-xs font-normal text-neutral-500">{hint}</span>
+              </h3>
+              <ul className="flex flex-col gap-2">
+                {items.map((thread) => (
+                  <ThreadRow
+                    key={thread.id}
+                    thread={thread}
+                    applications={applications}
+                    onLink={(appId) => void linkThread(thread.id, appId)}
+                    onReview={(verdict, reason, blockDomain) =>
+                      reviewThread(thread.id, verdict, reason, blockDomain)
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          )
+        })
+      })()}
     </div>
   )
 }
@@ -212,6 +234,39 @@ const JUNK_REASONS: { value: JunkReason; label: string }[] = [
   { value: 'personal', label: 'Personal' },
   { value: 'other', label: 'Other' },
 ]
+
+const RISK_FLAG_LABELS: Record<RiskFlag, string> = {
+  payment_requested: 'asks for payment',
+  sensitive_info_requested: 'asks for personal info',
+  urgency_pressure: 'pressure tactics',
+  free_email_sender: 'personal email sender',
+}
+
+const SEVERE_FLAGS: ReadonlySet<RiskFlag> = new Set([
+  'payment_requested',
+  'sensitive_info_requested',
+])
+
+function RiskChips({ flags }: { flags: RiskFlag[] }) {
+  if (flags.length === 0) return null
+  return (
+    <span className="flex flex-wrap gap-1">
+      {flags.map((flag) => (
+        <span
+          key={flag}
+          title={flag}
+          className={`rounded-full px-2 py-0.5 text-xs ${
+            SEVERE_FLAGS.has(flag)
+              ? 'bg-red-950 text-red-300'
+              : 'bg-amber-950 text-amber-300'
+          }`}
+        >
+          {RISK_FLAG_LABELS[flag] ?? flag}
+        </span>
+      ))}
+    </span>
+  )
+}
 
 function senderDomain(counterpart: string | null): string | null {
   const match = counterpart?.match(/@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/)
@@ -365,6 +420,11 @@ function ThreadRow({
         </div>
       )}
       <p className="mt-2 text-sm font-medium">{thread.subject}</p>
+      {thread.risk_flags && thread.risk_flags.length > 0 && (
+        <div className="mt-1.5">
+          <RiskChips flags={thread.risk_flags} />
+        </div>
+      )}
       <p className="text-xs text-neutral-400">
         {thread.counterpart ?? 'Unknown sender'}
         {thread.snippet ? ` — ${thread.snippet}` : ''}

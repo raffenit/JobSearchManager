@@ -255,3 +255,36 @@ def test_review_verdict_via_api(client) -> None:
     junk = client.patch(f"/api/threads/{pending_id}", json={"review_verdict": "junk"})
     assert junk.status_code == 200
     assert all(t["id"] != pending_id for t in client.get("/api/threads").json())
+
+
+def test_sync_routes_paid_research_to_own_lane(session: Session) -> None:
+    """Research-study mail is stored with mail_kind='research' even when its
+    score is borderline — it never lands in the job inbox or review queue."""
+    research = _thread(
+        "tr",
+        _gmail_message(
+            "mr", "tr", "dhairya.sharma@crossinghurdles.com",
+            "Earn $85 | Software Developers: Interview on AI Assistant "
+            "Integrations",
+            "Share what you shipped in a 30-minute remote interview",
+        ),
+    )
+    outreach = _thread(
+        "to",
+        _gmail_message(
+            "mo", "to", "jane@talent-staffing.co",
+            "I came across your profile — contract role",
+            "would you be open to a conversation",
+        ),
+    )
+    client = FakeGmailClient([], {"tr": research, "to": outreach})
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 2
+    assert stats.queued_for_review == 0
+
+    by_pid = {t.provider_thread_id: t for t in session.exec(select(Thread)).all()}
+    assert by_pid["tr"].mail_kind == "research"
+    assert by_pid["tr"].needs_review is False
+    assert by_pid["to"].mail_kind == "outreach"

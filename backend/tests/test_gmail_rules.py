@@ -1,11 +1,13 @@
 from app.models import MailSource
 from app.services.gmail.rules import (
     JOB_SCORE_THRESHOLD,
+    classify_mail_kind,
     classify_sender,
     is_job_related,
     job_score,
     normalize_company_name,
     normalize_domain,
+    risk_flags,
     sender_domain_labels,
 )
 
@@ -181,20 +183,23 @@ class TestIsJobRelated:
             "Got a special one incoming Patreon",
         )
 
-    def test_paid_research_recruitment_dropped(self) -> None:
-        # "Earn $85 for a 30-min interview" is a user study, not a job.
-        assert not is_job_related(
-            "dhairya.sharma@crossinghurdles.com",
+    def test_paid_research_recruitment_kept_but_quarantined(self) -> None:
+        # "Earn $85 for a 30-min interview" is a user study — it scores
+        # like job mail but is routed to the research lane, not the
+        # job inbox (see TestMailKind).
+        sender = "dhairya.sharma@crossinghurdles.com"
+        subject = (
             "Earn $85 | Software Developers: Interview on AI Assistant "
-            "Integrations",
-            "Share what you shipped in a 30-minute remote interview",
+            "Integrations"
         )
-        # Hourly/annual rates are real job ads, not research recruitment.
-        assert is_job_related(
-            "jobs@acme.com", "Warehouse job — Earn $18/hr", ""
-        )
-        assert is_job_related(
-            "jobs@acme.com", "Software Engineer job — Earn $120k/year", ""
+        snippet = "Share what you shipped in a 30-minute remote interview"
+        assert is_job_related(sender, subject, snippet)
+        assert _kind(sender, subject, snippet) == "research"
+        # Hourly/annual rates are real job ads — never research.
+        assert _kind("jobs@acme.com", "Warehouse job — Earn $18/hr") != "research"
+        assert (
+            _kind("jobs@acme.com", "Software Engineer job — Earn $120k/year")
+            != "research"
         )
 
     def test_non_job_consumer_domain_classes(self) -> None:
@@ -273,3 +278,101 @@ class TestSenderDomainLabels:
         assert sender_domain_labels("recruiter@acme.com") == {"acme"}
         assert sender_domain_labels("noreply@mail.acme.co.uk") >= {"acme"}
         assert sender_domain_labels("friend@gmail.com") == {"gmail"}
+
+
+def _kind(sender: str, subject: str, snippet: str = "", **kw) -> str:
+    return classify_mail_kind(
+        sender, subject, snippet, classify_sender(sender), **kw
+    )
+
+
+class TestMailKind:
+    def test_paid_research_gets_own_lane(self) -> None:
+        assert (
+            _kind(
+                "dhairya.sharma@crossinghurdles.com",
+                "Earn $85 | Software Developers: Interview on AI Assistant "
+                "Integrations",
+                "Share what you shipped in a 30-minute remote interview",
+            )
+            == "research"
+        )
+
+    def test_research_never_overrides_explicit_signals(self) -> None:
+        # A watched org or ATS sender is never research, even with a
+        # research-sounding subject.
+        assert (
+            _kind(
+                "talent@wellsfargo.com",
+                "Earn $50 for a paid survey",
+                "",
+                watched_domains={"wellsfargo.com"},
+            )
+            != "research"
+        )
+        assert (
+            _kind(
+                "no-reply@acme.greenhouse.io",
+                "Earn $50 for a paid survey",
+            )
+            != "research"
+        )
+
+    def test_human_outreach_vs_automated_update(self) -> None:
+        # Personal outreach subject wins even over an automated-looking
+        # sender (e.g. LinkedIn InMail via messages-noreply).
+        assert (
+            _kind(
+                "messages-noreply@linkedin.com",
+                "I came across your profile — exciting opportunity",
+            )
+            == "outreach"
+        )
+        # Automated sender + neutral subject → update.
+        assert (
+            _kind("no-reply@acme.greenhouse.io", "Application update")
+            == "update"
+        )
+        assert (
+            _kind("jobalerts-noreply@linkedin.com", "5 jobs in Dallas")
+            == "update"
+        )
+        # Human-looking sender + confirmation subject → update.
+        assert (
+            _kind("talent@agency.com", "Thank you for your application")
+            == "update"
+        )
+        # Human-looking sender, no clear signal → outreach (scrutinized).
+        assert _kind("jane@staffing.co", "Following up on your background") == "outreach"
+
+
+class TestRiskFlags:
+    def test_payment_and_sensitive_info_flags(self) -> None:
+        flags = risk_flags(
+            "recruiter@sketchy.example",
+            "Job offer — next steps",
+            "Please send a $200 activation fee by gift card and your SSN",
+        )
+        assert "payment_requested" in flags
+        assert "sensitive_info_requested" in flags
+
+    def test_free_email_sender_flag(self) -> None:
+        assert risk_flags("jane.doe@gmail.com", "Following up", "") == [
+            "free_email_sender"
+        ]
+        assert risk_flags("jane@acme.com", "Following up", "") == []
+
+    def test_urgency_flag(self) -> None:
+        flags = risk_flags(
+            "talent@agency.com", "Quick question", "Act now — only 2 spots left"
+        )
+        assert "urgency_pressure" in flags
+
+    def test_legit_research_offer_is_not_flagged_as_payment(self) -> None:
+        # "Earn $85" offers THEM money — not a payment request.
+        flags = risk_flags(
+            "researcher@firm-example.com",
+            "Earn $85 | paid interview",
+            "30-minute remote interview",
+        )
+        assert "payment_requested" not in flags
