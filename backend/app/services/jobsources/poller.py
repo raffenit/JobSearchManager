@@ -15,7 +15,7 @@ from sqlmodel import Session, select
 from app.models import JobListing, ListingStatus, TrackedOrg, UserProfile, utcnow
 from app.services.jobsources.base import JobPosting, make_client
 from app.services.jobsources.registry import detect_adapter
-from app.services.jobsources.scoring import match_score
+from app.services.jobsources.scoring import corpus_df, match_score
 
 log = logging.getLogger(__name__)
 
@@ -135,11 +135,17 @@ def _maybe_describe(
         session.add(listing)
 
 
-def _maybe_score(session: Session, listing: JobListing, resume_text: str | None) -> None:
+def _maybe_score(
+    session: Session,
+    listing: JobListing,
+    resume_text: str | None,
+    df: dict[str, int],
+    n_docs: int,
+) -> None:
     """Fill match_score once a description exists; cheap keyword coverage."""
     if not listing.description or listing.match_score is not None:
         return
-    score = match_score(listing.description, resume_text)
+    score = match_score(listing.description, resume_text, df, n_docs)
     if score is not None:
         listing.match_score = score
         session.add(listing)
@@ -169,10 +175,12 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
     budget = [MAX_DESCRIBE_PER_ORG]
     profile = session.exec(select(UserProfile)).first()
     resume_text = profile.resume_text if profile else None
+    descriptions = session.exec(select(JobListing.description)).all()
+    df = corpus_df(list(descriptions))
     for posting in postings:
         listing, created = upsert_listing(session, org, adapter.name, posting)
         _maybe_describe(session, org, adapter, posting, listing, created, budget, client)
-        _maybe_score(session, listing, resume_text)
+        _maybe_score(session, listing, resume_text, df, len(descriptions))
         if created:
             stats.new += 1
         else:

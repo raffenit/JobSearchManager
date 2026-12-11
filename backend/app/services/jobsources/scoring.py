@@ -4,12 +4,19 @@ Deliberately deterministic and cheap — this ranks Discover listings at
 ingest time. The LLM match analysis (services.ai.analysis) remains the
 deep per-application dive; this score answers "is it worth a look?".
 
-Score = percentage of the posting's significant terms that also appear
-in the resume, 0-100. Significant = alphabetic tokens ≥4 chars minus a
-stopword list. Coverage (not Jaccard) so long resumes don't dilute it.
+Raw coverage (fraction of a posting's significant terms found in the
+resume) compresses into a narrow band because job descriptions are full
+of boilerplate. To spread scores meaningfully we IDF-weight terms by
+their document frequency across the listing corpus: terms that appear
+in nearly every posting (benefits, EEO language, generic duties) count
+for almost nothing, while distinctive skills/domains dominate.
+
+Score = weighted coverage, 0-100. None when either side is missing.
 """
 
+import math
 import re
+from collections import Counter
 
 _TOKEN_RE = re.compile(r"[a-z][a-z0-9+#.]{3,}")
 
@@ -49,15 +56,44 @@ def significant_terms(text: str | None) -> set[str]:
     }
 
 
-def match_score(job_text: str | None, resume_text: str | None) -> float | None:
-    """0-100 keyword coverage of the job description by the resume.
+def corpus_df(descriptions: list[str | None]) -> dict[str, int]:
+    """Document frequency of each significant term across descriptions."""
+    df: Counter[str] = Counter()
+    for text in descriptions:
+        df.update(significant_terms(text))
+    return dict(df)
 
-    None when either side is missing — no resume means no meaningful
-    score rather than a misleading 0.
+
+def _weight(term: str, df: dict[str, int], n_docs: int) -> float:
+    """Smoothed IDF: rare terms weigh more, corpus-common terms ~0."""
+    freq = df.get(term, 0)
+    return math.log((n_docs + 1) / (freq + 1)) + 1.0
+
+
+def match_score(
+    job_text: str | None,
+    resume_text: str | None,
+    df: dict[str, int] | None = None,
+    n_docs: int = 0,
+) -> float | None:
+    """0-100 weighted keyword coverage of the job description by the resume.
+
+    Without corpus stats (df=None) every term weighs equally — still
+    useful, just compressed. Pass df/n_docs from corpus_df() for the
+    spread-out IDF-weighted score.
     """
     job_terms = significant_terms(job_text)
     resume_terms = significant_terms(resume_text)
     if not job_terms or not resume_terms:
         return None
-    covered = len(job_terms & resume_terms)
-    return round(100 * covered / len(job_terms), 1)
+    if df:
+        total = sum(_weight(t, df, n_docs) for t in job_terms)
+        covered = sum(
+            _weight(t, df, n_docs) for t in job_terms & resume_terms
+        )
+    else:
+        total = len(job_terms)
+        covered = len(job_terms & resume_terms)
+    if total <= 0:
+        return None
+    return round(100 * covered / total, 1)

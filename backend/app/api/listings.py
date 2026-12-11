@@ -23,7 +23,7 @@ from app.services.jobsources.base import JobPosting, make_client
 from app.services.jobsources.fetch_page import fetch_posting_text
 from app.services.jobsources.poller import PollStats, poll_all
 from app.services.jobsources.registry import detect_adapter
-from app.services.jobsources.scoring import match_score
+from app.services.jobsources.scoring import corpus_df, match_score
 
 router = APIRouter(prefix="/listings", tags=["listings"])
 
@@ -69,9 +69,10 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
     listings = session.exec(
         select(JobListing).where(JobListing.description.is_not(None))
     ).all()
+    df = corpus_df([l.description for l in listings])
     scored = 0
     for listing in listings:
-        score = match_score(listing.description, resume_text)
+        score = match_score(listing.description, resume_text, df, len(listings))
         if score is not None and score != listing.match_score:
             listing.match_score = score
             session.add(listing)
@@ -135,6 +136,11 @@ def _enrich_worker() -> None:
                 )
             ).all()
             _enrich_state["total"] = len(listings)
+            all_descriptions = session.exec(
+                select(JobListing.description)
+            ).all()
+            df = corpus_df(list(all_descriptions))
+            n_docs = len(all_descriptions)
             client = make_client()
             try:
                 for listing in listings:
@@ -143,7 +149,9 @@ def _enrich_worker() -> None:
                         if text:
                             listing.description = text[:20000]
                         if text and resume_text:
-                            listing.match_score = match_score(text, resume_text)
+                            listing.match_score = match_score(
+                                text, resume_text, df, n_docs
+                            )
                         session.add(listing)
                     except Exception:
                         _enrich_state["errors"] += 1
