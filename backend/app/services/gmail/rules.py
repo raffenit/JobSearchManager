@@ -115,16 +115,41 @@ _NEGATIVE_SUBJECT_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Consumer-finance / banking senders whose mail is never job-related —
-# catches generic subjects ("Next Steps for Your Application") where only
-# the sender identifies the mail. Checked after watched domains so an
-# explicitly watched org always wins.
+# Sender domains whose mail is never job-related — catches generic subjects
+# ("Next Steps for Your Application") where only the sender identifies the
+# mail. Grouped by consumer class; each entry is a bet that the company does
+# not recruit from its consumer brand domain (recruiting flows through ATS
+# domains or watched orgs, which still override). Kept deliberately to
+# high-volume promo/notification senders — when in doubt, leave it out.
 _NON_JOB_SENDER_DOMAINS = {
+    # Consumer finance / banking — "application" means a credit application.
     "wellsfargo.com", "chase.com", "citi.com", "americanexpress.com",
     "discover.com", "capitalone.com", "synchrony.com", "upgrade.com",
     "lendingclub.com", "affirm.com", "paypal.com", "venmo.com",
     "robinhood.com", "fidelity.com", "schwab.com", "usaa.com",
     "navyfederal.org", "pnc.com",
+    # Creator / content platforms — episode and post promos whose titles
+    # carry job-adjacent words ("The Ren Interview" is a podcast).
+    "patreon.com", "substack.com", "medium.com", "beehiiv.com",
+    "kit.com", "tumblr.com",
+    # Streaming / media — viewership notifications and promos.
+    "netflix.com", "spotify.com", "hulu.com", "disneyplus.com",
+    "primevideo.com", "crunchyroll.com", "audible.com", "twitch.tv",
+    "paramountplus.com",
+    # Travel OTAs / lodging — booking and promo mail. Airlines and hotel
+    # *brands* are excluded: their corporate domains can carry recruiting.
+    "booking.com", "expedia.com", "airbnb.com", "kayak.com",
+    "tripadvisor.com", "vrbo.com", "hotwire.com", "priceline.com",
+    "agoda.com", "hotels.com",
+    # Food delivery / restaurant platforms — order and promo mail.
+    "doordash.com", "ubereats.com", "grubhub.com", "instacart.com",
+    "toast-restaurants.com",
+    # Social platforms (non-employer) — connection and content
+    # notifications. LinkedIn is scored separately (job alerts share its
+    # domain); Meta/X excluded because their corporate domains plausibly
+    # carry recruiting mail.
+    "instagram.com", "tiktok.com", "snapchat.com", "reddit.com",
+    "pinterest.com", "nextdoor.com", "discord.com",
 }
 
 # Score threshold for is_job_related/job_score. ATS domains start at 4 so

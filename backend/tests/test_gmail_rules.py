@@ -172,6 +172,29 @@ class TestIsJobRelated:
             "talent@wellsfargo.com", "Following up", "", {"wellsfargo.com"}
         )
 
+    def test_creator_platform_mail_dropped(self) -> None:
+        # Podcast/show promo mail — job-adjacent words in titles must not
+        # make it through ("The Ren Interview" is a Patreon episode).
+        assert not is_job_related(
+            "knoxhill@creator.patreon.com",
+            "The Ren Interview.",
+            "Got a special one incoming Patreon",
+        )
+
+    def test_non_job_consumer_domain_classes(self) -> None:
+        # One representative per blocked consumer class — subject carries a
+        # job keyword so only the domain block keeps it out.
+        for sender in (
+            "deals@substack.com",          # creator/content
+            "updates@netflix.com",         # streaming
+            "noreply@booking.com",         # travel OTA
+            "promo@doordash.com",          # food delivery
+            "notify@instagram.com",        # social
+        ):
+            assert not is_job_related(
+                sender, "Application status update", "tap to view",
+            ), sender
+
     def test_blocked_senders_score_zero(self) -> None:
         # User-blocked domain kills even keyword-rich mail.
         assert not is_job_related(
