@@ -46,6 +46,15 @@ class TestLocationOk:
         assert not location_ok("Remote - Arizona", _geo())
         assert not location_ok("Remote - California", _geo())
 
+    def test_word_colliding_codes_not_states(self) -> None:
+        # "or"/"in"/"me" inside ordinary text must not read as Oregon/etc.
+        assert location_ok("Remote (Canada or US)", _geo())
+        assert location_ok("Remote - US or Canada", _geo())
+        # But a capitalized code still counts.
+        assert not location_ok("Remote - OR", _geo())
+        assert not location_ok("Bend, OR", _geo())
+        assert not location_ok("Hiring in Oregon", _geo())
+
     def test_target_city_kept(self) -> None:
         assert location_ok("Irving, TX - 75039", _geo())
         assert location_ok("Dallas, TX", _geo())

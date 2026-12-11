@@ -71,6 +71,15 @@ class GeoFilter:
     places: set[str] = field(default_factory=set)  # lowercase place phrases
 
 
+# State codes that are also common English words — lowercase matches are
+# ambiguous ("Canada or US" must not read as Oregon). These only count when
+# they appear capitalized as a standalone token.
+_AMBIGUOUS_CODES = {
+    "AL", "DE", "HI", "ID", "IL", "IN", "LA", "MA", "ME", "MO", "MS",
+    "NE", "OH", "OK", "OR", "PA",
+}
+
+
 def _state_in(text: str) -> str | None:
     """Return the canonical state code found in text, or 'US'/'?'."""
     low = text.lower()
@@ -81,8 +90,13 @@ def _state_in(text: str) -> str | None:
     for name in sorted(_STATE_CODES.values(), key=len, reverse=True):
         if re.search(rf"\b{re.escape(name)}\b", low):
             return _NAME_TO_CODE[name]
+    # Codes: unambiguous ones match case-insensitively; word-colliding codes
+    # (or/in/me/…) require an uppercase standalone token in the original text.
     for code in _STATE_CODES:
-        if re.search(rf"\b{code.lower()}\b", low):
+        if code in _AMBIGUOUS_CODES:
+            if re.search(rf"(?<![A-Za-z]){code}(?![A-Za-z])", text):
+                return code
+        elif re.search(rf"\b{code.lower()}\b", low):
             return code
     return None
 
@@ -139,7 +153,7 @@ def location_ok(location: str | None, geo: GeoFilter) -> bool:
         return True  # unknown — don't filter what we can't judge
     loc = location.lower()
     if _REMOTE_RE.search(loc):
-        state = _state_in(loc)
+        state = _state_in(location)
         # "US"/no state → unrestricted remote; a named state must be allowed.
         if state in (None, "US"):
             return True
@@ -147,5 +161,5 @@ def location_ok(location: str | None, geo: GeoFilter) -> bool:
     for place in geo.places:
         if place in loc:
             return True
-    state = _state_in(loc)
+    state = _state_in(location)
     return state is not None and state in geo.states
