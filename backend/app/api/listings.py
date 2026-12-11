@@ -25,6 +25,7 @@ from app.services.jobsources.fetch_page import fetch_posting_text
 from app.services.jobsources.jobtext import core_text
 from app.services.jobsources.poller import PollStats, poll_all
 from app.services.jobsources.registry import detect_adapter
+from app.services.jobsources.salary import extract_salary
 from app.services.jobsources.scoring import corpus_df, match_score
 
 router = APIRouter(prefix="/listings", tags=["listings"])
@@ -172,6 +173,12 @@ def _enrich_worker() -> None:
                         text = _describe_listing(listing, orgs, client)
                         if text:
                             listing.description = text[:20000]
+                            if listing.salary_min is None:
+                                sal = extract_salary(text)
+                                if sal is not None:
+                                    listing.salary_min = sal.min
+                                    listing.salary_max = sal.max
+                                    listing.salary_text = sal.text
                         if text and resume_text:
                             listing.match_score = match_score(
                                 text, resume_text, df, n_docs

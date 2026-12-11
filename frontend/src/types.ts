@@ -156,6 +156,10 @@ export interface JobListing {
   location: string | null
   description: string | null
   match_score: number | null
+  salary_min: number | null
+  salary_max: number | null
+  salary_text: string | null
+  seniority: string | null
   status: ListingStatus
   tracked_org_id: number | null
   first_seen_at: string

@@ -18,6 +18,25 @@ function timeAgo(iso: string): string {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
+const LEVEL_LABELS: Record<string, string> = {
+  intern: 'Intern',
+  junior: 'Junior',
+  mid: 'Mid',
+  senior: 'Senior',
+  staff: 'Staff',
+  manager: 'Manager',
+  director: 'Director',
+  vp: 'VP',
+  c_level: 'C-Level',
+}
+
+function formatSalary(listing: JobListing): string | null {
+  if (listing.salary_min == null || listing.salary_max == null) return null
+  const fmt = (n: number) =>
+    n >= 10000 ? `$${Math.round(n / 1000)}k` : `$${n.toLocaleString()}`
+  return `${fmt(listing.salary_min)}–${fmt(listing.salary_max)}`
+}
+
 function scoreStyle(score: number | null): string {
   if (score == null) return 'bg-neutral-800 text-neutral-400'
   if (score >= 25) return 'bg-emerald-950 text-emerald-300'
@@ -234,9 +253,19 @@ function ListingRow({
         {listing.match_score != null && (
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${scoreStyle(listing.match_score)}`}
-            title="Keyword coverage of this posting by your resume"
+            title="Semantic similarity of this posting's job content to your resume"
           >
             {listing.match_score}% match
+          </span>
+        )}
+        {listing.seniority && (
+          <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
+            {LEVEL_LABELS[listing.seniority] ?? listing.seniority}
+          </span>
+        )}
+        {formatSalary(listing) && (
+          <span className="rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
+            {formatSalary(listing)}
           </span>
         )}
         <span className="ml-auto text-xs text-neutral-500">seen {timeAgo(listing.last_seen_at)}</span>

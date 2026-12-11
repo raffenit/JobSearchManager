@@ -24,6 +24,7 @@ from app.services.jobsources.location_llm import llm_location_filter
 from app.services.jobsources.role import parse_role_keywords, role_match
 from app.services.jobsources.role_llm import llm_role_filter
 from app.services.jobsources.registry import detect_adapter
+from app.services.jobsources.salary import extract_salary
 from app.services.jobsources.scoring import corpus_df, match_score
 
 log = logging.getLogger(__name__)
@@ -60,6 +61,17 @@ class PollStats:
         }
 
 
+def _apply_salary(listing: JobListing, description: str | None) -> None:
+    """Fill salary fields from description text once."""
+    if not description or listing.salary_min is not None:
+        return
+    sal = extract_salary(description)
+    if sal is not None:
+        listing.salary_min = sal.min
+        listing.salary_max = sal.max
+        listing.salary_text = sal.text
+
+
 def upsert_listing(
     session: Session, org: TrackedOrg, source: str, posting: JobPosting
 ) -> tuple[JobListing, bool]:
@@ -90,12 +102,16 @@ def upsert_listing(
             first_seen_at=now,
             last_seen_at=now,
         )
+        if posting.description:
+            _apply_salary(listing, posting.description)
         session.add(listing)
         return listing, True
     existing.title = posting.title
     existing.location = posting.location or existing.location
     if posting.description and not existing.description:
         existing.description = posting.description
+    if posting.description:
+        _apply_salary(existing, posting.description)
     # Canonical URLs can change when adapters fix their format; refresh unless
     # another listing already owns the new URL.
     if posting.url != existing.url:
@@ -144,6 +160,7 @@ def _maybe_describe(
         budget[0] -= 1
     if text:
         listing.description = text
+        _apply_salary(listing, text)
         session.add(listing)
 
 
