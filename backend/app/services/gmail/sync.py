@@ -12,10 +12,12 @@ from sqlmodel import Session, select
 
 from app.models import (
     Application,
+    MailSource,
     Message,
     MessageDirection,
     SyncState,
     Thread,
+    TrackedOrg,
     utcnow,
 )
 from app.services.gmail import tokens
@@ -26,7 +28,11 @@ from app.services.gmail.client import (
     parse_message,
 )
 from app.services.gmail.linking import suggest_application
-from app.services.gmail.rules import classify_sender, is_job_related
+from app.services.gmail.rules import (
+    JOB_SCORE_THRESHOLD,
+    classify_sender,
+    job_score,
+)
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +52,7 @@ class SyncStats:
     messages_new: int = 0
     skipped_unrelated: int = 0
     linked: int = 0
+    queued_for_review: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -55,6 +62,7 @@ class SyncStats:
             "messages_new": self.messages_new,
             "skipped_unrelated": self.skipped_unrelated,
             "linked": self.linked,
+            "queued_for_review": self.queued_for_review,
             "errors": self.errors,
         }
 
@@ -66,15 +74,47 @@ def _latest_message(thread_data: dict) -> dict | None:
     return max(messages, key=lambda m: int(m.get("internalDate", 0)))
 
 
-def _collect_message_ids(client: GmailClient, state: SyncState | None) -> tuple[list[str], bool]:
-    """Return (message_ids, used_history). Caller maps ids → thread ids."""
+def _collect_thread_ids(
+    client: GmailClient,
+    state: SyncState | None,
+    stats: SyncStats,
+    watched_domains: set[str],
+) -> tuple[list[str], bool]:
+    """Return (thread_ids, used_history).
+
+    Incremental path: history.list gives message ids → resolve each to its
+    thread (deltas are small). Bootstrap path: threads.list matches the query
+    directly — one call per 100 threads instead of two calls per message —
+    plus one query per watched org domain, since org mail may lack the job
+    keywords the main bootstrap query requires.
+    """
     if state and state.cursor:
         try:
-            return client.list_history_added(state.cursor), True
+            message_ids = client.list_history_added(state.cursor)
         except HistoryExpiredError:
             log.warning("gmail sync: history cursor expired, falling back to bootstrap query")
-    message_ids = client.list_message_ids(BOOTSTRAP_QUERY)
-    return message_ids, False
+        else:
+            seen: set[str] = set()
+            thread_ids: list[str] = []
+            for msg_id in message_ids:
+                try:
+                    tid = client.get_message(msg_id).get("threadId")
+                except GmailAPIError as exc:
+                    stats.errors.append(f"message {msg_id}: {exc}")
+                    continue
+                if tid and tid not in seen:
+                    seen.add(tid)
+                    thread_ids.append(tid)
+            return thread_ids, True
+
+    thread_ids = client.list_thread_ids(BOOTSTRAP_QUERY)
+    seen_threads = set(thread_ids)
+    for domain in watched_domains:
+        for tid in client.list_thread_ids(f"from:{domain} newer_than:180d"):
+            if tid not in seen_threads:
+                seen_threads.add(tid)
+                thread_ids.append(tid)
+    return thread_ids, False
 
 
 def _upsert_thread(
@@ -82,6 +122,7 @@ def _upsert_thread(
     thread_data: dict,
     applications: list[Application],
     own_email: str | None,
+    watched_domains: set[str],
     stats: SyncStats,
 ) -> None:
     provider_thread_id = thread_data.get("id", "")
@@ -93,7 +134,17 @@ def _upsert_thread(
         return
     parsed = parse_message(latest, own_email)
 
-    if not is_job_related(parsed.sender, parsed.subject, parsed.snippet):
+    score = job_score(
+        parsed.sender, parsed.subject, parsed.snippet, watched_domains, parsed.is_bulk
+    )
+    # Borderline = unclassified sender with a weak-but-nonzero score. These
+    # are stored flagged for human review rather than dropped — the verdicts
+    # become the labeled set for tuning the classifier.
+    borderline = (
+        0 < score < JOB_SCORE_THRESHOLD
+        and classify_sender(parsed.sender) == MailSource.OTHER
+    )
+    if score < JOB_SCORE_THRESHOLD and not borderline:
         stats.skipped_unrelated += 1
         return
 
@@ -109,16 +160,28 @@ def _upsert_thread(
             provider_thread_id=provider_thread_id,
             snippet=parsed.snippet or None,
             last_message_at=parsed.sent_at,
+            match_score=score,
+            needs_review=borderline,
         )
         session.add(thread)
         session.flush()
         stats.threads_new += 1
+        if borderline:
+            stats.queued_for_review += 1
     else:
         thread.subject = parsed.subject or thread.subject
         thread.counterpart = parsed.sender or thread.counterpart
         thread.snippet = parsed.snippet or thread.snippet
         if parsed.sent_at > thread.last_message_at:
             thread.last_message_at = parsed.sent_at
+        thread.match_score = score
+        # Promote borderline threads that now score clean; never resurface
+        # threads the user already labeled.
+        if borderline and thread.review_verdict is None and not thread.needs_review:
+            thread.needs_review = True
+            stats.queued_for_review += 1
+        elif score >= JOB_SCORE_THRESHOLD:
+            thread.needs_review = False
         stats.threads_updated += 1
 
     _upsert_messages(session, thread.id, thread_data.get("messages", []), own_email, stats)
@@ -188,29 +251,24 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
         client = GmailClient(tokens.get_access_token())
     try:
         state = session.get(SyncState, GMAIL_SOURCE)
-        message_ids, _ = _collect_message_ids(client, state)
+        watched_domains = {o.domain for o in session.exec(select(TrackedOrg)).all()}
+        thread_ids, _ = _collect_thread_ids(client, state, stats, watched_domains)
 
-        # history.list / messages.list return message ids; resolve each unique
-        # thread once via get_message → threadId → get_thread.
         applications = list(session.exec(select(Application)).all())
 
-        seen_threads: set[str] = set()
-        for msg_id in message_ids:
-            try:
-                msg = client.get_message(msg_id)
-            except GmailAPIError as exc:
-                stats.errors.append(f"message {msg_id}: {exc}")
-                continue
-            tid = msg.get("threadId")
-            if not tid or tid in seen_threads:
-                continue
-            seen_threads.add(tid)
+        for i, tid in enumerate(thread_ids):
             try:
                 thread_data = client.get_thread(tid)
             except GmailAPIError as exc:
                 stats.errors.append(f"thread {tid}: {exc}")
                 continue
-            _upsert_thread(session, thread_data, applications, own_email, stats)
+            _upsert_thread(
+                session, thread_data, applications, own_email, watched_domains, stats
+            )
+            # Commit in batches so a mid-sync failure doesn't roll back hours
+            # of ingested threads (dedup makes re-processing cheap).
+            if (i + 1) % 25 == 0:
+                session.commit()
 
         profile = client.get_profile()
         _save_cursor(session, profile.get("historyId"))

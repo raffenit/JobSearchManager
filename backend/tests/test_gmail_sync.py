@@ -5,7 +5,14 @@ from datetime import datetime, timezone
 
 from sqlmodel import Session, select
 
-from app.models import Application, MailSource, Message, SyncState, Thread
+from app.models import (
+    Application,
+    MailSource,
+    Message,
+    SyncState,
+    Thread,
+    TrackedOrg,
+)
 from app.services.gmail.sync import run_sync
 
 
@@ -40,13 +47,21 @@ def _gmail_message(
 class FakeGmailClient:
     """Implements the surface run_sync uses, without HTTP."""
 
-    def __init__(self, message_ids: list[str], threads: dict[str, dict]):
+    def __init__(
+        self,
+        message_ids: list[str],
+        threads: dict[str, dict],
+        query_thread_ids: dict[str, list[str]] | None = None,
+    ):
         self._message_ids = message_ids
         self._threads = threads
+        self._query_thread_ids = query_thread_ids
         self.closed = False
 
-    def list_message_ids(self, query: str, max_results: int = 100) -> list[str]:
-        return self._message_ids
+    def list_thread_ids(self, query: str, max_results: int = 100) -> list[str]:
+        if self._query_thread_ids is not None:
+            return self._query_thread_ids.get(query, [])
+        return list(self._threads)
 
     def list_history_added(self, start_history_id: str) -> list[str]:
         return self._message_ids
@@ -130,3 +145,113 @@ def test_sync_skips_personal_mail_and_dedupes(session: Session) -> None:
     assert stats2.threads_new == 0
     assert stats2.messages_new == 0
     assert len(session.exec(select(Thread)).all()) == 1
+
+
+def test_sync_ingests_tracked_org_mail_without_keywords(session: Session) -> None:
+    """A tracked org's mail is ingested even with no job keywords, via the
+    per-domain bootstrap query."""
+    session.add(TrackedOrg(name="Actalent", domain="actalent.com"))
+    session.commit()
+
+    org_thread = _thread(
+        "t9",
+        _gmail_message(
+            "m9", "t9", "Jane Doe <jane.doe@actalent.com>", "Following up",
+            "hope your week's going well",
+        ),
+    )
+    # Main bootstrap query returns nothing; only the watched-domain query hits.
+    client = FakeGmailClient(
+        [],
+        {"t9": org_thread},
+        query_thread_ids={"from:actalent.com newer_than:180d": ["t9"]},
+    )
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 1
+    stored = session.exec(select(Thread)).one()
+    assert stored.provider_thread_id == "t9"
+    assert stored.counterpart == "Jane Doe <jane.doe@actalent.com>"
+
+
+def test_sync_routes_borderline_to_review_and_drops_junk(session: Session) -> None:
+    """Score band (0, threshold) from generic senders → needs_review; score 0
+    and ATS-digest scores → dropped entirely."""
+    borderline = _thread(
+        "tb",
+        _gmail_message(
+            "mb", "tb", "talent@unknown-staffing.io", "Quick follow up",
+            "circling back on our conversation",
+        ),
+    )
+    junk = _thread(
+        "tj",
+        _gmail_message("mj", "tj", "mom@gmail.com", "dinner friday?", "see you at 7"),
+    )
+    digest = _thread(
+        "td",
+        _gmail_message(
+            "md", "td", "jobs@linkedin.com", "This week on LinkedIn", "top posts"
+        ),
+    )
+    client = FakeGmailClient(
+        [],
+        {"tb": borderline, "tj": junk, "td": digest},
+        query_thread_ids={
+            "from:actalent.com newer_than:180d": [],
+        },
+    )
+    # Force the main bootstrap query to return all three thread ids.
+    client._query_thread_ids = None
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 1
+    assert stats.queued_for_review == 1
+    assert stats.skipped_unrelated == 2
+
+    stored = session.exec(select(Thread)).one()
+    assert stored.provider_thread_id == "tb"
+    assert stored.needs_review is True
+    assert stored.match_score > 0
+
+
+def test_review_verdict_via_api(client) -> None:
+    """PATCH review_verdict labels a pending thread and hides it from the
+    default inbox; junk verdicts stay hidden, relevant ones reappear."""
+    from app.db import engine
+    from sqlmodel import Session as _Session
+
+    with _Session(engine) as s:
+        pending = Thread(
+            source=MailSource.OTHER,
+            subject="maybe job?",
+            counterpart="talent@unknown.io",
+            provider_thread_id="tp",
+            needs_review=True,
+            match_score=2,
+        )
+        s.add(pending)
+        s.commit()
+        pending_id = pending.id
+
+    pending_resp = client.get("/api/threads?review=pending")
+    assert pending_resp.status_code == 200
+    assert any(t["id"] == pending_id for t in pending_resp.json())
+    # Default view hides pending threads.
+    default_resp = client.get("/api/threads")
+    assert all(t["id"] != pending_id for t in default_resp.json())
+
+    rel = client.patch(
+        f"/api/threads/{pending_id}", json={"review_verdict": "relevant"}
+    )
+    assert rel.status_code == 200
+    assert rel.json()["needs_review"] is False
+    assert rel.json()["review_verdict"] == "relevant"
+    # Relevant verdict → back in the default inbox.
+    assert any(t["id"] == pending_id for t in client.get("/api/threads").json())
+
+    junk = client.patch(f"/api/threads/{pending_id}", json={"review_verdict": "junk"})
+    assert junk.status_code == 200
+    assert all(t["id"] != pending_id for t in client.get("/api/threads").json())

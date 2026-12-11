@@ -80,6 +80,9 @@ class JobListing(SQLModel, table=True):
     match_score: Optional[float] = None
     status: ListingStatus = Field(default=ListingStatus.NEW, index=True)
     application_id: Optional[int] = Field(default=None, foreign_key="application.id")
+    tracked_org_id: Optional[int] = Field(
+        default=None, foreign_key="trackedorg.id", index=True
+    )
     first_seen_at: datetime = Field(default_factory=utcnow)
     last_seen_at: datetime = Field(default_factory=utcnow)
 
@@ -94,6 +97,14 @@ class Thread(SQLModel, table=True):
     snippet: Optional[str] = None
     last_message_at: datetime = Field(default_factory=utcnow, index=True)
     created_at: datetime = Field(default_factory=utcnow)
+    # Relevance scoring + human review loop. match_score is the classifier
+    # score at ingest; needs_review marks borderline threads awaiting a
+    # verdict; review_verdict records the label ("relevant"/"junk") — the
+    # accumulated labels are the training set for tuning the rules.
+    match_score: int = 0
+    needs_review: bool = Field(default=False, index=True)
+    review_verdict: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
 
     application: Optional[Application] = Relationship(back_populates="threads")
     messages: list["Message"] = Relationship(back_populates="thread")
@@ -116,6 +127,33 @@ class SyncState(SQLModel, table=True):
 
     source: str = Field(primary_key=True)
     cursor: Optional[str] = None
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class TrackedOrg(SQLModel, table=True):
+    """Organization whose people we always ingest mail from — staffing
+    agencies, recruiters, universities — even when a message has no
+    job-related keywords. `careers_url` optionally points at the org's own
+    career site so the job-source poller can pull its openings."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    domain: str = Field(unique=True, index=True)
+    careers_url: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class UserProfile(SQLModel, table=True):
+    """Single-user job-search targeting profile, keyed by the connected
+    Gmail address. Drives future matching/scoring and documents intent."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    target_locations: Optional[str] = None  # e.g. "DFW / North Texas"
+    role_domains: Optional[str] = None  # e.g. "medical device, med informatics"
+    company_size_pref: Optional[str] = None  # e.g. "small to medium"
+    employment_types: Optional[str] = None  # e.g. "contract, part-time, full-time"
+    notes: Optional[str] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -150,6 +188,9 @@ class ThreadRead(SQLModel):
     application_id: Optional[int]
     snippet: Optional[str]
     last_message_at: datetime
+    match_score: int = 0
+    needs_review: bool = False
+    review_verdict: Optional[str] = None
 
 
 class MessageRead(SQLModel):
@@ -162,3 +203,59 @@ class MessageRead(SQLModel):
 
 class ThreadUpdate(SQLModel):
     application_id: Optional[int] = None
+    review_verdict: Optional[str] = None  # "relevant" | "junk"
+
+
+class TrackedOrgCreate(SQLModel):
+    name: str
+    domain: str
+    careers_url: Optional[str] = None
+
+
+class TrackedOrgUpdate(SQLModel):
+    name: Optional[str] = None
+    careers_url: Optional[str] = None
+
+
+class JobListingRead(SQLModel):
+    id: int
+    source: str
+    external_id: Optional[str]
+    title: str
+    company: str
+    url: str
+    location: Optional[str]
+    description: Optional[str]
+    match_score: Optional[float]
+    status: ListingStatus
+    tracked_org_id: Optional[int]
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class ProfileRead(SQLModel):
+    id: int
+    email: str
+    target_locations: Optional[str]
+    role_domains: Optional[str]
+    company_size_pref: Optional[str]
+    employment_types: Optional[str]
+    notes: Optional[str]
+    updated_at: datetime
+
+
+class ProfileUpdate(SQLModel):
+    email: Optional[str] = None
+    target_locations: Optional[str] = None
+    role_domains: Optional[str] = None
+    company_size_pref: Optional[str] = None
+    employment_types: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class TrackedOrgRead(SQLModel):
+    id: int
+    name: str
+    domain: str
+    careers_url: Optional[str] = None
+    created_at: datetime

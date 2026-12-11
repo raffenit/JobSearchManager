@@ -3,6 +3,7 @@ from app.services.gmail.rules import (
     classify_sender,
     is_job_related,
     normalize_company_name,
+    normalize_domain,
     sender_domain_labels,
 )
 
@@ -22,13 +23,59 @@ class TestClassifySender:
 
 
 class TestIsJobRelated:
-    def test_board_domain_always_related(self) -> None:
-        assert is_job_related("jobs@indeed.com", "Your weekly digest", "")
+    def test_board_domain_related_unless_negative_subject(self) -> None:
+        assert is_job_related("jobs@indeed.com", "Software Engineer roles in Dallas", "")
+        # Marketing/digest subjects from board domains are filtered out.
+        assert not is_job_related("jobs@indeed.com", "Your weekly digest", "")
+        assert not is_job_related(
+            "notifications@linkedin.com", "This week on LinkedIn", ""
+        )
 
-    def test_generic_sender_needs_keyword(self) -> None:
+    def test_generic_sender_needs_subject_keyword(self) -> None:
         assert is_job_related("recruiter@gmail.com", "Interview next Tuesday", "")
-        assert is_job_related("hr@startup.io", "", "thanks for applying, moving forward")
+        assert is_job_related("hr@startup.io", "Application next steps", "")
+        # Snippet-only hits are too weak on their own.
+        assert not is_job_related("hr@startup.io", "", "thanks for applying, moving forward")
         assert not is_job_related("mom@gmail.com", "dinner friday?", "see you at 7")
+
+    def test_bulk_flag_penalizes_generic_senders_only(self) -> None:
+        # A generic sender with a subject keyword still fails when bulk-marked.
+        assert not is_job_related(
+            "deals@shop-example.com", "Application tips inside", "", is_bulk=True
+        )
+        # ATS mail keeps List-Unsubscribe legitimately — no penalty.
+        assert is_job_related(
+            "jobs@greenhouse.io", "Your application update", "", is_bulk=True
+        )
+
+    def test_marketing_subject_filtered(self) -> None:
+        assert not is_job_related(
+            "news@jobs-r-us.example", "50% off career coaching — apply now", ""
+        )
+        assert not is_job_related(
+            "team@corp.example", "Product update: new features inside", ""
+        )
+
+    def test_watched_domain_always_related(self) -> None:
+        watched = {"actalent.com", "mykelly.com"}
+        # No job keywords — only the watched domain makes it related.
+        assert is_job_related(
+            "Jane Doe <jane.doe@actalent.com>", "Following up", "hope your week's going well",
+            watched,
+        )
+        assert is_job_related("recruiter@mykelly.com", "hello", "", watched)
+        # Subdomains of a watched domain count too.
+        assert is_job_related("bot@mail.actalent.com", "hi", "", watched)
+        # Unrelated senders still need keywords.
+        assert not is_job_related("mom@gmail.com", "dinner friday?", "", watched)
+
+
+class TestNormalizeDomain:
+    def test_accepts_urls_emails_and_bare_domains(self) -> None:
+        assert normalize_domain("Actalent.com") == "actalent.com"
+        assert normalize_domain("https://www.actalent.com/careers") == "actalent.com"
+        assert normalize_domain("Jane <jane@mykelly.com>") == "mykelly.com"
+        assert normalize_domain("jobs@sub.example.org:443/path") == "sub.example.org"
 
 
 class TestNormalizeCompanyName:

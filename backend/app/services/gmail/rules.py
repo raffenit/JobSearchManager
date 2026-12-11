@@ -6,6 +6,7 @@ Thresholds are named constants so tuning is one place, not scattered strings.
 """
 
 import re
+from typing import Container
 
 from app.models import MailSource
 from app.services.gmail.client import extract_email_address
@@ -71,15 +72,111 @@ def classify_sender(from_header: str) -> MailSource:
     return MailSource.OTHER
 
 
-def is_job_related(from_header: str, subject: str, snippet: str) -> bool:
-    """True if the thread is plausibly job-search related.
+# Sender local-parts that suggest a recruiting/hiring human or desk.
+_RECRUITER_LOCAL_PARTS = (
+    "recruit", "talent", "hiring", "hr", "career", "jobs", "job",
+    "people", "staffing", "sourcing", "contact",
+)
 
-    ATS/board domains always count; generic senders need a keyword hit in
-    subject or snippet so personal mail doesn't flood the inbox.
+# Subject patterns that mark marketing/lifecycle/social noise. Kept tight —
+# false positives here silently drop real job mail.
+_NEGATIVE_SUBJECT_RE = re.compile(
+    r"\b(newsletter|digest|webinar|whitepaper|case study|unsubscribe|survey|"
+    r"view in browser|this week (?:in|on)|monthly recap|product update|release notes|"
+    r"invoice|receipt|order (confirm|update|shipped)|shipping|delivery update|"
+    r"% off|\bsale\b|clearance|promo code)\b",
+    re.IGNORECASE,
+)
+
+# Score threshold for is_job_related/job_score. ATS/board domains start at 4
+# so they pass unless a negative pattern hits; generic senders need a
+# subject-level job keyword (3) plus at most one penalty. Scores in
+# (0, JOB_SCORE_THRESHOLD) from unclassified senders go to human review.
+JOB_SCORE_THRESHOLD = 3
+_ATS_DOMAIN_SCORE = 4
+_SUBJECT_KEYWORD_SCORE = 3
+_SNIPPET_KEYWORD_SCORE = 1
+_RECRUITER_LOCAL_SCORE = 1
+_NEGATIVE_SUBJECT_PENALTY = 3
+_BULK_PENALTY = 3
+
+
+def _sender_local_part(from_header: str) -> str:
+    address = extract_email_address(from_header)
+    return address.split("@", 1)[0] if "@" in address else ""
+
+
+def _domain_matches(domain: str, watched: Container[str]) -> bool:
+    """True if `domain` equals or is a subdomain of a watched domain."""
+    return any(domain == w or domain.endswith(f".{w}") for w in watched)
+
+
+def job_score(
+    from_header: str,
+    subject: str,
+    snippet: str,
+    watched_domains: Container[str] = (),
+    is_bulk: bool = False,
+) -> int:
+    """Heuristic job-relatedness score — higher is more likely job mail.
+
+    Watched-org domains short-circuit to a passing score. Known ATS/board
+    domains get a strong base. Generic senders need subject-level keywords;
+    snippet-only hits, bulk-mail headers, and marketing subject patterns all
+    push the score down.
     """
+    domain = _sender_domain(from_header)
+    if domain and _domain_matches(domain, watched_domains):
+        return JOB_SCORE_THRESHOLD + 2
+
+    score = 0
     if classify_sender(from_header) != MailSource.OTHER:
-        return True
-    return bool(_JOB_KEYWORD_RE.search(f"{subject} {snippet}"))
+        score += _ATS_DOMAIN_SCORE
+    if _JOB_KEYWORD_RE.search(subject):
+        score += _SUBJECT_KEYWORD_SCORE
+    elif _JOB_KEYWORD_RE.search(snippet):
+        score += _SNIPPET_KEYWORD_SCORE
+    local = _sender_local_part(from_header).lower()
+    if any(part in local for part in _RECRUITER_LOCAL_PARTS):
+        score += _RECRUITER_LOCAL_SCORE
+    if _NEGATIVE_SUBJECT_RE.search(subject):
+        score -= _NEGATIVE_SUBJECT_PENALTY
+    # Bulk penalty only applies to unclassified senders — ATS/board mail
+    # legitimately carries List-Unsubscribe and must not be penalized for it.
+    if is_bulk and classify_sender(from_header) == MailSource.OTHER:
+        score -= _BULK_PENALTY
+    return score
+
+
+def is_job_related(
+    from_header: str,
+    subject: str,
+    snippet: str,
+    watched_domains: Container[str] = (),
+    is_bulk: bool = False,
+) -> bool:
+    """True if the thread is plausibly job-search related (score ≥ threshold)."""
+    return job_score(from_header, subject, snippet, watched_domains, is_bulk) >= (
+        JOB_SCORE_THRESHOLD
+    )
+
+
+_DOMAIN_JUNK = re.compile(r"[^a-z0-9.-]+")
+
+
+def normalize_domain(value: str) -> str:
+    """'https://www.Actalent.com/x' | 'Jane <jane@actalent.com>' → 'actalent.com'."""
+    v = value.strip().lower()
+    if "://" in v:
+        v = v.split("://", 1)[1]
+    v = v.split("/", 1)[0]
+    if "@" in v:
+        v = v.rsplit("@", 1)[1]
+    v = v.split(":", 1)[0]
+    v = _DOMAIN_JUNK.sub("", v).strip(".")
+    if v.startswith("www."):
+        v = v[4:]
+    return v
 
 
 def sender_domain_labels(from_header: str) -> set[str]:

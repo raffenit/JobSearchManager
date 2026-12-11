@@ -15,6 +15,47 @@ def init_db() -> None:
     from app import models  # noqa: F401 — ensure tables are registered
 
     SQLModel.metadata.create_all(engine)
+    _migrate_sqlite(engine)
+
+
+def _migrate_sqlite(engine) -> None:
+    """Add columns introduced after the initial schema.
+
+    create_all won't ALTER existing tables; for the small set of additive
+    columns we need, PRAGMA table_info + ALTER TABLE is enough. If a column
+    ever needs a type change or backfill, replace this with Alembic.
+    """
+    if not str(engine.url).startswith("sqlite"):
+        return
+    import sqlite3
+
+    additions = {
+        "thread": {
+            "match_score": "INTEGER NOT NULL DEFAULT 0",
+            "needs_review": "BOOLEAN NOT NULL DEFAULT 0",
+            "review_verdict": "TEXT",
+            "reviewed_at": "DATETIME",
+        },
+        "trackedorg": {
+            "careers_url": "TEXT",
+        },
+        "joblisting": {
+            "tracked_org_id": "INTEGER REFERENCES trackedorg(id)",
+        },
+        "userprofile": {
+            "employment_types": "TEXT",
+        },
+    }
+    with engine.connect() as conn:
+        for table, columns in additions.items():
+            existing = {
+                row[1]
+                for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")
+            }
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+        conn.commit()
 
 
 def get_session() -> Iterator[Session]:

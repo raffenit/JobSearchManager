@@ -5,7 +5,9 @@ to one REST call so tests can fake the client object entirely.
 """
 
 import base64
+import json
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -36,6 +38,7 @@ class ParsedMessage:
     body_text: str
     sent_at: datetime
     direction: str  # "inbound" | "outbound"
+    is_bulk: bool = False  # mailing-list / marketing markers in headers
 
 
 def _headers(payload: dict[str, Any]) -> dict[str, str]:
@@ -78,6 +81,20 @@ def _sent_at(msg: dict[str, Any]) -> datetime:
     return datetime.fromtimestamp(internal_ms / 1000, tz=timezone.utc)
 
 
+_BULK_PRECEDENCE = {"bulk", "list", "junk"}
+
+
+def _is_bulk(headers: dict[str, str]) -> bool:
+    """Mailing-list/marketing markers: List-Unsubscribe, bulk precedence, or
+    an Auto-Submitted value other than 'no'."""
+    if "list-unsubscribe" in headers:
+        return True
+    if headers.get("precedence", "").lower() in _BULK_PRECEDENCE:
+        return True
+    auto = headers.get("auto-submitted", "").lower()
+    return bool(auto) and auto != "no"
+
+
 def parse_message(msg: dict[str, Any], own_email: str | None) -> ParsedMessage:
     payload = msg.get("payload", {})
     headers = _headers(payload)
@@ -92,6 +109,7 @@ def parse_message(msg: dict[str, Any], own_email: str | None) -> ParsedMessage:
         body_text=_extract_text(payload),
         sent_at=_sent_at(msg),
         direction=direction,
+        is_bulk=_is_bulk(headers),
     )
 
 
@@ -104,12 +122,33 @@ class GmailClient:
         )
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        response = self._client.get(path, params=params)
-        if response.status_code == 404 and path.startswith("/history"):
-            raise HistoryExpiredError(404, response.text)
-        if response.status_code != 200:
+        # Gmail quota is per-user-per-minute; back off and retry instead of
+        # failing the whole sync. Up to ~4 min of retries before giving up.
+        for attempt in range(5):
+            response = self._client.get(path, params=params)
+            if response.status_code == 200:
+                return response.json()
+            if response.status_code == 404 and path.startswith("/history"):
+                raise HistoryExpiredError(404, response.text)
+            if self._is_quota_error(response) and attempt < 4:
+                time.sleep(15 * (attempt + 1))
+                continue
             raise GmailAPIError(response.status_code, response.text)
-        return response.json()
+        raise GmailAPIError(500, "unreachable")
+
+    @staticmethod
+    def _is_quota_error(response: httpx.Response) -> bool:
+        if response.status_code == 429:
+            return True
+        if response.status_code != 403:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return "quota" in json.dumps(body).lower() or "ratelimit" in json.dumps(
+            body
+        ).lower()
 
     def get_profile(self) -> dict[str, Any]:
         return self._get("/profile")
@@ -131,6 +170,21 @@ class GmailClient:
                     msg_id = added.get("message", {}).get("id")
                     if msg_id:
                         ids.append(msg_id)
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                return ids
+
+    def list_thread_ids(self, query: str, max_results: int = 100) -> list[str]:
+        """Thread IDs matching a query — one call per 100 threads vs. two calls
+        per message with messages.list + get_message."""
+        ids: list[str] = []
+        page_token: str | None = None
+        while True:
+            params: dict[str, Any] = {"q": query, "maxResults": max_results}
+            if page_token:
+                params["pageToken"] = page_token
+            data = self._get("/threads", params)
+            ids.extend(t["id"] for t in data.get("threads", []) if "id" in t)
             page_token = data.get("nextPageToken")
             if not page_token:
                 return ids
