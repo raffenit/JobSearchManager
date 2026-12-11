@@ -127,6 +127,30 @@ class TestIsJobRelated:
             "",
         )
 
+    def test_consumer_finance_mail_dropped(self) -> None:
+        # Credit-card "applications" are not job applications.
+        assert not is_job_related(
+            "alerts@notify.wellsfargo.com",
+            "Your Reflect® card application is approved",
+            "use up to $2400 of your credit limit",
+        )
+        # Generic subject — only the sender domain identifies it.
+        assert not is_job_related(
+            "applications@wellsfargo.com",
+            "Next Steps for Your Application",
+            "Track your application for Wells Fargo Clear Access Banking",
+        )
+        # Non-listed finance sender still caught by subject pattern.
+        assert not is_job_related(
+            "offers@somebank-example.com",
+            "You're pre-qualified for a credit card",
+            "",
+        )
+        # A watched finance company still wins over the blocklist.
+        assert is_job_related(
+            "talent@wellsfargo.com", "Following up", "", {"wellsfargo.com"}
+        )
+
     def test_watched_domain_always_related(self) -> None:
         watched = {"actalent.com", "mykelly.com"}
         # No job keywords — only the watched domain makes it related.

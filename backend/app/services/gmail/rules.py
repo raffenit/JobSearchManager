@@ -89,6 +89,10 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     r"view in browser|this week (?:in|on)|monthly recap|product update|release notes|"
     r"invoice|receipt|order (confirm|update|shipped)|shipping|delivery update|"
     r"% off|\bsale\b|clearance|promo code|"
+    # Consumer-finance products — "application" here means a credit
+    # application, not a job application.
+    r"credit card|card application|loan application|"
+    r"pre-?qualified|pre-?approved|preapproval|"
     # Job-alert lifecycle mail (LinkedIn "keep receiving alerts?",
     # expiry warnings) — about alerts, not actual postings.
     r"continue receiving job alerts|haven't checked (?:this|your) job alert|"
@@ -107,6 +111,18 @@ _NEGATIVE_SUBJECT_PREFIX_RE = re.compile(
     r"canceled|cancelled):",
     re.IGNORECASE,
 )
+
+# Consumer-finance / banking senders whose mail is never job-related —
+# catches generic subjects ("Next Steps for Your Application") where only
+# the sender identifies the mail. Checked after watched domains so an
+# explicitly watched org always wins.
+_NON_JOB_SENDER_DOMAINS = {
+    "wellsfargo.com", "chase.com", "citi.com", "americanexpress.com",
+    "discover.com", "capitalone.com", "synchrony.com", "upgrade.com",
+    "lendingclub.com", "affirm.com", "paypal.com", "venmo.com",
+    "robinhood.com", "fidelity.com", "schwab.com", "usaa.com",
+    "navyfederal.org", "pnc.com",
+}
 
 # Score threshold for is_job_related/job_score. ATS domains start at 4 so
 # they pass unless a negative pattern hits; generic senders need a
@@ -152,6 +168,8 @@ def job_score(
     domain = _sender_domain(from_header)
     if domain and _domain_matches(domain, watched_domains):
         return JOB_SCORE_THRESHOLD + 2
+    if domain and _domain_matches(domain, _NON_JOB_SENDER_DOMAINS):
+        return 0
 
     source = classify_sender(from_header)
     score = 0
