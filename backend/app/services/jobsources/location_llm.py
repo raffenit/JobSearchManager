@@ -53,7 +53,7 @@ def llm_location_filter(
         text = chat(
             [{"role": "user", "content": prompt}],
             temperature=0.0,
-            max_tokens=2000,
+            max_tokens=8000,
             timeout=60.0,
         )
     except Exception as exc:
