@@ -16,8 +16,12 @@ decide whether the role plausibly falls within the seeker's domains:
   manufacturing operations, or generic corporate roles.
 - DROP licensed-practice clinical roles the seeker cannot hold: Medical
   Director, Physician, RN/nursing, direct patient care, roles requiring
-  medical licensure or lab certification. The seeker is an
-  engineer/scientist.
+  medical licensure. The seeker is an engineer/scientist.
+- KEEP laboratory leadership in research/diagnostics contexts — e.g.
+  "Laboratory Director, Early Detection" or "Lab Director" at a
+  diagnostics/research company fits a science background even without
+  a CLS/medical license, since these often oversee scientific operations
+  rather than patient care.
 - KEEP clinical-adjacent research roles: Clinical Research Associate
   (CRA), clinical trial operations, clinical data management, research
   coordination — these fit a science/engineering background.
