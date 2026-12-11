@@ -1,10 +1,27 @@
-# Ignore local secrets and tools
+# Secrets and local config
+.env
 res/config.json
 res/config.example.json
-# Optional local overrides
 config.json
-# cache/scratch directories
+archive/legacy-cli/res/config.json
+archive/legacy-cli/res/config.example.json
+
+# Runtime data (SQLite, uploads, playwright profiles)
+data/
+*.db
+*.db-journal
+
+# Legacy CLI scratch dirs
 .jobboard_scraper_cache/
 .jobboard_scraper_output/
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+venv/
+backend/.venv/
+
+# Node (frontend/ also has its own .gitignore)
+node_modules/
+dist/

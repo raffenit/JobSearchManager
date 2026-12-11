@@ -1,0 +1,142 @@
+import { useState } from 'react'
+import type { ApplicationInput } from '../api'
+import type { Application, ApplicationStage } from '../types'
+import { STAGE_LABELS, STAGE_ORDER, StageBadge } from '../components/badges'
+
+interface PipelineViewProps {
+  applications: Application[]
+  loading: boolean
+  error: string | null
+  onStageChange: (id: number, stage: ApplicationStage) => Promise<void>
+  onDelete: (id: number) => Promise<void>
+  onCreate: (input: ApplicationInput) => Promise<void>
+}
+
+export function PipelineView({
+  applications,
+  loading,
+  error,
+  onStageChange,
+  onDelete,
+  onCreate,
+}: PipelineViewProps) {
+  const [pendingId, setPendingId] = useState<number | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [showForm, setShowForm] = useState(false)
+
+  const run = async (id: number, action: () => Promise<void>) => {
+    setPendingId(id)
+    setActionError(null)
+    try {
+      await action()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Action failed')
+    } finally {
+      setPendingId(null)
+    }
+  }
+
+  const submitCreate = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setActionError(null)
+    try {
+      await onCreate({
+        company: String(form.get('company') ?? ''),
+        role: String(form.get('role') ?? ''),
+        source: String(form.get('source') ?? 'other'),
+        url: String(form.get('url') ?? '') || null,
+      })
+      setShowForm(false)
+      event.currentTarget.reset()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to create')
+    }
+  }
+
+  if (loading) return <p className="p-6 text-neutral-400">Loading pipeline…</p>
+  if (error) return <p className="p-6 text-red-400">{error}</p>
+
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Pipeline</h2>
+        <button
+          onClick={() => setShowForm((v) => !v)}
+          className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 focus-visible:outline-2 focus-visible:outline-sky-400"
+        >
+          {showForm ? 'Cancel' : 'Track application'}
+        </button>
+      </div>
+
+      {actionError && <p className="text-sm text-red-400">{actionError}</p>}
+
+      {showForm && (
+        <form onSubmit={submitCreate} className="grid grid-cols-2 gap-3 rounded-xl border border-neutral-800 p-4 md:grid-cols-4">
+          <input name="company" required placeholder="Company" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
+          <input name="role" required placeholder="Role" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
+          <select name="source" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500">
+            <option value="indeed">Indeed</option>
+            <option value="linkedin">LinkedIn</option>
+            <option value="direct">Direct</option>
+            <option value="other">Other</option>
+          </select>
+          <input name="url" placeholder="Posting URL" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
+          <button type="submit" className="col-span-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium hover:bg-sky-500 md:col-span-4">
+            Add to pipeline
+          </button>
+        </form>
+      )}
+
+      {applications.length === 0 && !showForm && (
+        <p className="text-neutral-400">No applications yet — track your first one above.</p>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {STAGE_ORDER.map((stage) => {
+          const items = applications.filter((a) => a.stage === stage)
+          return (
+            <section key={stage} className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-3">
+              <header className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-neutral-300">{STAGE_LABELS[stage]}</h3>
+                <span className="text-xs text-neutral-500">{items.length}</span>
+              </header>
+              <ul className="flex flex-col gap-2">
+                {items.map((app) => (
+                  <li key={app.id} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium">{app.role}</p>
+                        <p className="text-xs text-neutral-400">{app.company}</p>
+                      </div>
+                      <StageBadge stage={app.stage} />
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <select
+                        value={app.stage}
+                        disabled={pendingId === app.id}
+                        onChange={(e) => void run(app.id, () => onStageChange(app.id, e.target.value as ApplicationStage))}
+                        className="flex-1 rounded-md bg-neutral-900 px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-50"
+                      >
+                        {STAGE_ORDER.map((s) => (
+                          <option key={s} value={s}>{STAGE_LABELS[s]}</option>
+                        ))}
+                      </select>
+                      <button
+                        disabled={pendingId === app.id}
+                        onClick={() => void run(app.id, () => onDelete(app.id))}
+                        className="rounded-md px-2 py-1 text-xs text-red-400 hover:bg-red-950 disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

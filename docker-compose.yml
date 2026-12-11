@@ -1,0 +1,26 @@
+# App container only. Host port 3020 comes from:
+#   STANDALONE — merge docker-compose.standalone.yml (bundled Caddy)
+#   EXTERNAL   — sibling infrastructure/Caddy on media-network
+
+services:
+  jobsearch:
+    build: .
+    container_name: jobsearch-manager
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Chicago}
+      DATABASE_URL: sqlite:////data/jobsearch.db
+      WEB_DIR: /srv/web
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Gmail integration (planned)
+      GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+      GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+      GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-}
+    volumes:
+      - ./data:/data
+    networks:
+      - media-network
+
+networks:
+  media-network:
+    external: true

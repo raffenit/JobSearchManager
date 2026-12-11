@@ -1,0 +1,28 @@
+# Merge with docker-compose.yml when CADDY_STYLE=STANDALONE:
+#   docker compose -f docker-compose.yml -f docker-compose.standalone.yml up -d --build
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: jobsearch-caddy
+    restart: unless-stopped
+    ports:
+      - "${JOBSEARCH_PORT:-3020}:3020"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - jobsearch_caddy_data:/data
+      - jobsearch_caddy_config:/config
+    networks:
+      - media-network
+    depends_on:
+      - jobsearch
+
+volumes:
+  jobsearch_caddy_data:
+  jobsearch_caddy_config:
+
+networks:
+  media-network:
+    name: media-network
+    driver: bridge
+    external: false

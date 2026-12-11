@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/dist
+**/__pycache__
+*.pyc
+.venv/
+venv/
+archive/
+output/
+*.db
+*.db-journal
+.env
+data/
+local/
+docs/local/

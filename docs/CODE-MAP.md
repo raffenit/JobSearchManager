@@ -1,22 +1,44 @@
 # Code map — feature → files
 
+## Backend (`backend/app/`)
+
 | Concern | Path | Symbols |
 | --- | --- | --- |
-| Orchestration | `src/JobAppManager.py` | `read_config`, main scrape/filter/match pipeline |
-| Job board clients | `src/job_scrapers/JobBoardClients.py` | `get_job_board_client` |
-| Reddit scraper | `src/job_scrapers/reddit_scraper.py` | board-specific fetch |
-| Filters (age, scams, sentiment) | `src/job_search_filters/FilterJobs.py` | `apply_filters` |
-| Resume scoring | `src/resume_matching/CompareJobResume.py` | `compare_job_resume` |
-| Cover letters | `src/resume_matching/CoverLetterBuilder.py` | `CoverLetterBuilder` |
-| Company sentiment | `src/company_sentiment/CompanySentiment.py` | sentiment helpers |
-| Config | `res/config.example.json` | template; runtime `res/config.json` |
+| App entry / SPA mount | `main.py` | `app`, `lifespan`, `health`, `WEB_DIR` |
+| DB engine/session | `db.py` | `engine`, `init_db`, `get_session`, `DATABASE_URL` |
+| Domain models | `models.py` | `Application`, `JobListing`, `Thread`, `Message`, enums (`ApplicationStage`, `JobSource`, `MailSource`, `ListingStatus`), schemas (`ApplicationCreate/Update`, `ThreadRead`, `MessageRead`) |
+| Applications API | `api/applications.py` | `list_applications`, `create_application`, `get_application`, `update_application`, `delete_application` |
+| Threads API | `api/threads.py` | `list_threads`, `get_thread`, `list_messages` |
+| Tests | `tests/` | `conftest.py` (fresh SQLite per test), `test_applications.py` |
+
+## Frontend (`frontend/src/`)
+
+| Concern | Path | Symbols |
+| --- | --- | --- |
+| API client | `api.ts` | `api.listApplications`, `api.createApplication`, `api.updateApplication`, `api.deleteApplication`, `api.listThreads`, `api.listMessages` |
+| Shared types | `types.ts` | `Application`, `Thread`, `Message`, stage/source unions |
+| Data hook | `hooks/useApplications.ts` | `useApplications` |
+| Badges | `components/badges.tsx` | `StageBadge`, `SourceBadge`, `STAGE_ORDER` |
+| Views | `views/` | `DashboardView`, `PipelineView`, `InboxView`, `JobsView` |
+| App shell | `App.tsx` | tab nav + view switching |
+
+## Deploy / ops
+
+| Concern | Path |
+| --- | --- |
+| Multi-stage image | `Dockerfile` (node build → python:3.12-slim, serves SPA + API on :3020) |
+| Compose (app only) | `docker-compose.yml` — external `media-network`, `./data:/data` |
+| Compose (bundled Caddy) | `docker-compose.standalone.yml` |
+| Caddy route | `caddy/Caddyfile` — `:3020 → jobsearch-manager:3020` |
+| Deploy dispatch | `deploy.sh` — `CADDY_STYLE=STANDALONE|EXTERNAL` |
+| Env template | `.env.example` |
+| LLM prompt library | `prompts/*.md` |
+| Legacy CLI (reference) | `archive/legacy-cli/` |
 
 ## Data flow
 
 ```text
-JobAppManager → get_job_board_client → scrape → apply_filters → compare_job_resume → CoverLetterBuilder
+React SPA ──/api──▶ FastAPI routers ──▶ SQLModel ──▶ SQLite (./data/jobsearch.db)
+                     │
+                     └─ StaticFiles mount serves frontend/dist at /
 ```
-
-## Maintenance
-
-New job board: implement client in `job_scrapers/`, register in `JobBoardClients.py`, update this table.

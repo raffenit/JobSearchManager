@@ -1,0 +1,45 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlmodel import Session, select
+
+from app.db import get_session
+from app.models import MailSource, Message, MessageRead, Thread, ThreadRead
+
+router = APIRouter(prefix="/threads", tags=["threads"])
+
+
+@router.get("", response_model=list[ThreadRead])
+def list_threads(
+    source: MailSource | None = None,
+    application_id: int | None = None,
+    unlinked_only: bool = False,
+    session: Session = Depends(get_session),
+) -> list[Thread]:
+    statement = select(Thread).order_by(Thread.last_message_at.desc())
+    if source is not None:
+        statement = statement.where(Thread.source == source)
+    if application_id is not None:
+        statement = statement.where(Thread.application_id == application_id)
+    if unlinked_only:
+        statement = statement.where(Thread.application_id.is_(None))
+    return list(session.exec(statement).all())
+
+
+@router.get("/{thread_id}", response_model=ThreadRead)
+def get_thread(thread_id: int, session: Session = Depends(get_session)) -> Thread:
+    thread = session.get(Thread, thread_id)
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return thread
+
+
+@router.get("/{thread_id}/messages", response_model=list[MessageRead])
+def list_messages(
+    thread_id: int, session: Session = Depends(get_session)
+) -> list[Message]:
+    thread = session.get(Thread, thread_id)
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    statement = (
+        select(Message).where(Message.thread_id == thread_id).order_by(Message.sent_at)
+    )
+    return list(session.exec(statement).all())

@@ -1,0 +1,7 @@
+# Bundled Caddy for CADDY_STYLE=STANDALONE (this repo only).
+# Access: http://localhost:3020 (and Tailscale IP:3020 when port is published)
+
+:3020 {
+	reverse_proxy jobsearch-manager:3020
+	encode gzip
+}
