@@ -41,6 +41,11 @@ def create_tracked_org(
 ) -> TrackedOrg:
     name = payload.name.strip()
     domain = normalize_domain(payload.domain)
+    domain_aliases = payload.domain_aliases
+    if domain_aliases:
+        domain_aliases = ",".join(
+            d for d in (normalize_domain(p) for p in domain_aliases.split(",")) if d
+        ) or None
     careers_url = _validate_careers_url(payload.careers_url)
     if not name:
         raise HTTPException(status_code=422, detail="name is required")
@@ -49,7 +54,10 @@ def create_tracked_org(
     existing = session.exec(select(TrackedOrg).where(TrackedOrg.domain == domain)).first()
     if existing is not None:
         raise HTTPException(status_code=409, detail=f"{domain} is already tracked")
-    org = TrackedOrg(name=name, domain=domain, careers_url=careers_url)
+    org = TrackedOrg(
+        name=name, domain=domain, domain_aliases=domain_aliases,
+        careers_url=careers_url, is_staffing=payload.is_staffing,
+    )
     session.add(org)
     session.commit()
     session.refresh(org)
@@ -68,6 +76,10 @@ def update_tracked_org(
     data = payload.model_dump(exclude_unset=True)
     if "careers_url" in data:
         data["careers_url"] = _validate_careers_url(data["careers_url"])
+    if "domain_aliases" in data and data["domain_aliases"]:
+        data["domain_aliases"] = ",".join(
+            d for d in (normalize_domain(p) for p in data["domain_aliases"].split(",")) if d
+        ) or None
     for field, value in data.items():
         if field == "name" and isinstance(value, str):
             value = value.strip()

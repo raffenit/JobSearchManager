@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.models import (
     Application,
+    ApplicationKind,
     MailSource,
     Message,
     SyncState,
@@ -288,3 +289,58 @@ def test_sync_routes_paid_research_to_own_lane(session: Session) -> None:
     assert by_pid["tr"].mail_kind == "research"
     assert by_pid["tr"].needs_review is False
     assert by_pid["to"].mail_kind == "outreach"
+
+
+def test_sync_links_staffing_org_threads_to_staffing_pipeline(
+    session: Session,
+) -> None:
+    """Mail from a staffing-flagged tracked org auto-creates a
+    kind=staffing Application and links the thread — even when the sender
+    domain differs from the org domain (myKelly → kellyservices.com)."""
+    session.add(
+        TrackedOrg(
+            name="myKelly", domain="mykelly.com",
+            domain_aliases="kellyservices.com", is_staffing=True,
+        )
+    )
+    session.commit()
+
+    thread = _thread(
+        "ts",
+        _gmail_message(
+            "ms", "ts",
+            '"myKelly.com" <noreply_mykelly@kellyservices.com>',
+            "You've successfully submitted your credentials",
+            "next steps",
+        ),
+    )
+    # kellyservices.com is an alias → its per-domain bootstrap query hits.
+    client = FakeGmailClient(
+        [], {"ts": thread},
+        query_thread_ids={"from:kellyservices.com newer_than:180d": ["ts"]},
+    )
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 1
+    assert stats.linked == 1
+    stored = session.exec(select(Thread)).one()
+    app = session.get(Application, stored.application_id)
+    assert app is not None
+    assert app.kind == ApplicationKind.STAFFING
+    assert app.company == "myKelly"
+
+    # Employer orgs never create staffing links.
+    session.add(TrackedOrg(name="Acme", domain="acme.com"))
+    session.commit()
+    other = _thread(
+        "te",
+        _gmail_message("me", "te", "jane@acme.com", "Following up", "hello"),
+    )
+    # Second sync uses the history cursor → message-id path.
+    client2 = FakeGmailClient(["me"], {"te": other})
+    run_sync(session, client=client2)
+    employer_thread = session.exec(
+        select(Thread).where(Thread.provider_thread_id == "te")
+    ).one()
+    assert employer_thread.application_id is None

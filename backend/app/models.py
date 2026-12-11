@@ -162,7 +162,15 @@ class TrackedOrg(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str
     domain: str = Field(unique=True, index=True)
+    # Extra sender domains (comma-separated) — agencies often mail from a
+    # parent/career domain different from their site (myKelly recruits
+    # from kellyservices.com). Counted as watched domains and used for
+    # staffing-org sender matching.
+    domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
+    # Staffing agencies get threads auto-linked to a kind=staffing
+    # Application (the Staffing tab pipeline) rather than a job app.
+    is_staffing: bool = Field(default=False)
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -272,12 +280,16 @@ class BlockedSenderRead(SQLModel):
 class TrackedOrgCreate(SQLModel):
     name: str
     domain: str
+    domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
+    is_staffing: bool = False
 
 
 class TrackedOrgUpdate(SQLModel):
     name: Optional[str] = None
+    domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
+    is_staffing: Optional[bool] = None
 
 
 class JobListingRead(SQLModel):
@@ -340,5 +352,7 @@ class TrackedOrgRead(SQLModel):
     id: int
     name: str
     domain: str
+    domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
+    is_staffing: bool = False
     created_at: datetime

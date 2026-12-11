@@ -40,10 +40,12 @@ def _migrate_sqlite(engine) -> None:
             "risk_flags": "TEXT",
         },
         "application": {
-            "kind": "TEXT NOT NULL DEFAULT 'job'",
+            "kind": "TEXT NOT NULL DEFAULT 'JOB'",
         },
         "trackedorg": {
             "careers_url": "TEXT",
+            "domain_aliases": "TEXT",
+            "is_staffing": "BOOLEAN NOT NULL DEFAULT 0",
         },
         "joblisting": {
             "tracked_org_id": "INTEGER REFERENCES trackedorg(id)",

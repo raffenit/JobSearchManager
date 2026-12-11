@@ -12,7 +12,9 @@ from sqlmodel import Session, select
 
 from app.models import (
     Application,
+    ApplicationKind,
     BlockedSender,
+    JobSource,
     MailSource,
     Message,
     MessageDirection,
@@ -28,7 +30,11 @@ from app.services.gmail.client import (
     HistoryExpiredError,
     parse_message,
 )
-from app.services.gmail.linking import suggest_application
+from app.services.gmail.linking import (
+    match_staffing_org,
+    org_sender_domains,
+    suggest_application,
+)
 from app.services.gmail.rules import (
     JOB_SCORE_THRESHOLD,
     classify_mail_kind,
@@ -128,6 +134,7 @@ def _upsert_thread(
     watched_domains: set[str],
     blocked_domains: set[str],
     blocked_emails: set[str],
+    staffing_orgs: list[TrackedOrg],
     stats: SyncStats,
 ) -> None:
     provider_thread_id = thread_data.get("id", "")
@@ -212,6 +219,13 @@ def _upsert_thread(
         if linked_id is not None:
             thread.application_id = linked_id
             stats.linked += 1
+        else:
+            org = match_staffing_org(parsed.sender, staffing_orgs)
+            if org is not None:
+                thread.application_id = _ensure_staffing_application(
+                    session, org
+                )
+                stats.linked += 1
 
 
 def _upsert_messages(
@@ -249,6 +263,28 @@ def _upsert_messages(
         stats.messages_new += 1
 
 
+def _ensure_staffing_application(session: Session, org: TrackedOrg) -> int:
+    """Get-or-create the kind=staffing Application representing this
+    agency relationship; returns its id for thread linking."""
+    existing = session.exec(
+        select(Application).where(
+            Application.company == org.name,
+            Application.kind == ApplicationKind.STAFFING,
+        )
+    ).first()
+    if existing is not None:
+        return existing.id
+    app = Application(
+        company=org.name,
+        role="Staffing",
+        source=JobSource.DIRECT,
+        kind=ApplicationKind.STAFFING,
+    )
+    session.add(app)
+    session.flush()
+    return app.id
+
+
 def _save_cursor(session: Session, history_id: str | None) -> None:
     if not history_id:
         return
@@ -270,7 +306,11 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
         client = GmailClient(tokens.get_access_token())
     try:
         state = session.get(SyncState, GMAIL_SOURCE)
-        watched_domains = {o.domain for o in session.exec(select(TrackedOrg)).all()}
+        tracked_orgs = list(session.exec(select(TrackedOrg)).all())
+        watched_domains = {
+            d for o in tracked_orgs for d in org_sender_domains(o)
+        }
+        staffing_orgs = [o for o in tracked_orgs if o.is_staffing]
         blocked = session.exec(select(BlockedSender)).all()
         blocked_domains = {b.pattern for b in blocked if b.kind == "domain"}
         blocked_emails = {b.pattern for b in blocked if b.kind == "email"}
@@ -286,7 +326,7 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
                 continue
             _upsert_thread(
                 session, thread_data, applications, own_email, watched_domains,
-                blocked_domains, blocked_emails, stats,
+                blocked_domains, blocked_emails, staffing_orgs, stats,
             )
             # Commit in batches so a mid-sync failure doesn't roll back hours
             # of ingested threads (dedup makes re-processing cheap).

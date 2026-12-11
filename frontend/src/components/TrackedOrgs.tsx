@@ -12,7 +12,8 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
   const [careersUrl, setCareersUrl] = useState('')
-  const [alsoPipeline, setAlsoPipeline] = useState(true)
+  const [aliases, setAliases] = useState('')
+  const [isStaffing, setIsStaffing] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -35,18 +36,22 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
         name: name.trim(),
         domain: domain.trim(),
         careers_url: careersUrl.trim() || null,
+        domain_aliases: aliases.trim() || null,
+        is_staffing: isStaffing,
       })
-      if (alsoPipeline) {
+      if (isStaffing) {
         await api.createApplication({
           company: org.name,
-          role: 'Staffing agency — resume on file',
+          role: 'Staffing',
           source: 'direct',
-          stage: 'applied',
+          stage: 'saved',
+          kind: 'staffing',
         })
       }
       setName('')
       setDomain('')
       setCareersUrl('')
+      setAliases('')
       setNotice(`Tracking ${org.name} (${org.domain})`)
       await Promise.all([load(), onChanged()])
     } catch (err) {
@@ -90,6 +95,11 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
                 <li key={org.id} className="flex items-center gap-2 text-sm">
                   <span className="font-medium">{org.name}</span>
                   <span className="text-xs text-neutral-500">{org.domain}</span>
+                  {org.is_staffing && (
+                    <span className="rounded-full bg-violet-950 px-2 py-0.5 text-xs text-violet-300">
+                      staffing
+                    </span>
+                  )}
                   {org.careers_url && (
                     <span className="text-xs text-sky-400" title={org.careers_url}>
                       careers ↗
@@ -120,6 +130,12 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
               className="rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
             />
             <input
+              value={aliases}
+              onChange={(e) => setAliases(e.target.value)}
+              placeholder="alias domains, comma-sep (optional)"
+              className="w-52 rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+            />
+            <input
               value={careersUrl}
               onChange={(e) => setCareersUrl(e.target.value)}
               placeholder="careers URL (optional — Workday/Greenhouse/Lever/Ashby/SmartRecruiters)"
@@ -128,11 +144,11 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
             <label className="flex items-center gap-1.5 text-xs text-neutral-400">
               <input
                 type="checkbox"
-                checked={alsoPipeline}
-                onChange={(e) => setAlsoPipeline(e.target.checked)}
-                className="accent-sky-500"
+                checked={isStaffing}
+                onChange={(e) => setIsStaffing(e.target.checked)}
+                className="accent-violet-500"
               />
-              also add to pipeline
+              staffing agency
             </label>
             <button
               onClick={() => void add()}

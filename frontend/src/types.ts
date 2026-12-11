@@ -71,7 +71,9 @@ export interface TrackedOrg {
   id: number
   name: string
   domain: string
+  domain_aliases: string | null
   careers_url: string | null
+  is_staffing: boolean
   created_at: string
 }
 

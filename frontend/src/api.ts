@@ -98,9 +98,20 @@ export const api = {
     }>('/gmail/sync', { method: 'POST' }),
 
   listTrackedOrgs: () => request<TrackedOrg[]>('/tracked-orgs'),
-  createTrackedOrg: (input: { name: string; domain: string; careers_url?: string | null }) =>
+  createTrackedOrg: (input: {
+    name: string
+    domain: string
+    domain_aliases?: string | null
+    careers_url?: string | null
+    is_staffing?: boolean
+  }) =>
     request<TrackedOrg>('/tracked-orgs', { method: 'POST', body: JSON.stringify(input) }),
-  updateTrackedOrg: (id: number, patch: { name?: string; careers_url?: string | null }) =>
+  updateTrackedOrg: (id: number, patch: {
+    name?: string
+    domain_aliases?: string | null
+    careers_url?: string | null
+    is_staffing?: boolean
+  }) =>
     request<TrackedOrg>(`/tracked-orgs/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteTrackedOrg: (id: number) =>
     request<void>(`/tracked-orgs/${id}`, { method: 'DELETE' }),
