@@ -13,7 +13,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_test_db}"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlmodel import SQLModel  # noqa: E402
+from sqlmodel import Session, SQLModel  # noqa: E402
 
 from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
@@ -26,3 +26,11 @@ def client() -> TestClient:
     SQLModel.metadata.create_all(engine)
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture()
+def session() -> Session:
+    SQLModel.metadata.drop_all(engine)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as db_session:
+        yield db_session

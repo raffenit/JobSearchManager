@@ -11,11 +11,15 @@ services:
       TZ: ${TZ:-America/Chicago}
       DATABASE_URL: sqlite:////data/jobsearch.db
       WEB_DIR: /srv/web
+      DATA_DIR: /data
       CORS_ORIGINS: ${CORS_ORIGINS:-}
-      # Gmail integration (planned)
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Gmail integration
       GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
       GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
       GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-}
+      GMAIL_SYNC_ENABLED: ${GMAIL_SYNC_ENABLED:-true}
+      GMAIL_SYNC_INTERVAL_MINUTES: ${GMAIL_SYNC_INTERVAL_MINUTES:-15}
     volumes:
       - ./data:/data
     networks:

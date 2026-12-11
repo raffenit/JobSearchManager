@@ -22,4 +22,4 @@ ENV DATABASE_URL=sqlite:////data/jobsearch.db \
     WEB_DIR=/srv/web
 
 EXPOSE 3020
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3020"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3020", "--proxy-headers", "--forwarded-allow-ips", "*"]

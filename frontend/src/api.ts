@@ -48,4 +48,21 @@ export const api = {
     return request<Thread[]>(`/threads${suffix}`)
   },
   listMessages: (threadId: number) => request<Message[]>(`/threads/${threadId}/messages`),
+  updateThread: (threadId: number, patch: { application_id: number | null }) =>
+    request<Thread>(`/threads/${threadId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+  gmailStatus: () =>
+    request<{ configured: boolean; connected: boolean; email: string | null; last_sync_at: string | null }>(
+      '/gmail/status',
+    ),
+  gmailAuthUrl: () => request<{ url: string }>('/gmail/auth-url'),
+  gmailSyncNow: () =>
+    request<{
+      threads_new: number
+      threads_updated: number
+      messages_new: number
+      skipped_unrelated: number
+      linked: number
+      errors: string[]
+    }>('/gmail/sync', { method: 'POST' }),
 }

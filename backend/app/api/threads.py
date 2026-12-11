@@ -2,7 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.db import get_session
-from app.models import MailSource, Message, MessageRead, Thread, ThreadRead
+from app.models import (
+    Application,
+    MailSource,
+    Message,
+    MessageRead,
+    Thread,
+    ThreadRead,
+    ThreadUpdate,
+)
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
@@ -29,6 +37,28 @@ def get_thread(thread_id: int, session: Session = Depends(get_session)) -> Threa
     thread = session.get(Thread, thread_id)
     if thread is None:
         raise HTTPException(status_code=404, detail="Thread not found")
+    return thread
+
+
+@router.patch("/{thread_id}", response_model=ThreadRead)
+def update_thread(
+    thread_id: int,
+    payload: ThreadUpdate,
+    session: Session = Depends(get_session),
+) -> Thread:
+    thread = session.get(Thread, thread_id)
+    if thread is None:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    data = payload.model_dump(exclude_unset=True)
+    if "application_id" in data and data["application_id"] is not None:
+        app = session.get(Application, data["application_id"])
+        if app is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+    for field, value in data.items():
+        setattr(thread, field, value)
+    session.add(thread)
+    session.commit()
+    session.refresh(thread)
     return thread
 
 

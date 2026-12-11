@@ -52,6 +52,16 @@ cp .env.example .env   # set CADDY_STYLE, JOBSEARCH_PORT, etc.
 
 Data lives in `./data/` (SQLite) — gitignored, bind-mounted into the container.
 
+## Gmail integration
+
+Set `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` in `.env` (see `.env.example`),
+then open **Inbox** in the UI and click **Connect Gmail** — the OAuth callback
+lands back on `/` and scheduled sync starts automatically (every
+`GMAIL_SYNC_INTERVAL_MINUTES`, default 15). Only job-related threads are
+stored; auto-linking to applications is heuristic — use the per-thread
+"unlinked — assign…" dropdown to fix misses. Sync state and the OAuth token
+live in `data/` (gitignored).
+
 ## Tests
 
 ```bash

@@ -51,9 +51,9 @@ archive/legacy-cli/  old Python CLI, kept for reference
 
 1. **Scaffold (this change)** — API + SPA shell, pipeline CRUD/kanban, inbox
    read views, deploy plumbing. *Done.*
-2. **Gmail OAuth + sync** — `services/gmail_sync.py`: OAuth flow, history-poll,
-   job-mail rules (sender/subject heuristics for indeed/linkedin/greenhouse/
-   lever/etc.), auto-link threads→applications, compose/reply endpoints.
+2. **Gmail OAuth + sync** — detailed plan in
+   [docs/plan-gmail-sync.md](docs/plan-gmail-sync.md): OAuth flow, history-poll,
+   job-mail rules, auto-link threads→applications, compose/reply endpoints.
 3. **Job listings + matcher** — `services/board_scrapers.py` (Playwright,
    Indeed first then LinkedIn — LinkedIn is the fragile one, isolate failures),
    `services/matcher.py` resume/profile scoring. "Track" action creates an

@@ -37,6 +37,7 @@ class MailSource(str, Enum):
     GMAIL = "gmail"
     INDEED_ALERT = "indeed-alert"
     LINKEDIN_ALERT = "linkedin-alert"
+    ATS = "ats"
     OTHER = "other"
 
 
@@ -101,12 +102,21 @@ class Thread(SQLModel, table=True):
 class Message(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     thread_id: int = Field(foreign_key="thread.id", index=True)
+    external_id: Optional[str] = Field(default=None, unique=True, index=True)
     direction: MessageDirection
     sender: str
     body_text: Optional[str] = None
     sent_at: datetime = Field(default_factory=utcnow)
 
     thread: Thread = Relationship(back_populates="messages")
+
+
+class SyncState(SQLModel, table=True):
+    """Per-source sync cursor (e.g. Gmail historyId)."""
+
+    source: str = Field(primary_key=True)
+    cursor: Optional[str] = None
+    updated_at: datetime = Field(default_factory=utcnow)
 
 
 # --- API schemas (no table) ---
@@ -148,3 +158,7 @@ class MessageRead(SQLModel):
     sender: str
     body_text: Optional[str]
     sent_at: datetime
+
+
+class ThreadUpdate(SQLModel):
+    application_id: Optional[int] = None
