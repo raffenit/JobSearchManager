@@ -14,8 +14,8 @@ type Tab = 'dashboard' | 'pipeline' | 'staffing' | 'jobs' | 'inbox' | 'profile' 
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
-  { id: 'pipeline', label: 'Tracked' },
   { id: 'staffing', label: 'Staffing' },
+  { id: 'pipeline', label: 'Tracked' },
   { id: 'jobs', label: 'Discover' },
   { id: 'inbox', label: 'Email' },
   { id: 'profile', label: 'Profile' },
