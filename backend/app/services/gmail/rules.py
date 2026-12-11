@@ -115,12 +115,13 @@ _NEGATIVE_SUBJECT_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Sender domains whose mail is never job-related — catches generic subjects
-# ("Next Steps for Your Application") where only the sender identifies the
-# mail. Grouped by consumer class; each entry is a bet that the company does
-# not recruit from its consumer brand domain (recruiting flows through ATS
-# domains or watched orgs, which still override). Kept deliberately to
-# high-volume promo/notification senders — when in doubt, leave it out.
+# Sender domains whose consumer promo/notification stream is not job mail —
+# catches generic subjects ("Next Steps for Your Application") where only
+# the sender identifies the mail. This is NOT a claim the org never
+# recruits: a real application confirmation could arrive from these
+# domains. Escape hatches: watched orgs always override, and most large
+# employers' recruiting flows through ATS domains anyway. Kept to
+# high-volume promo senders — when in doubt, leave it out.
 _NON_JOB_SENDER_DOMAINS = {
     # Consumer finance / banking — "application" means a credit application.
     "wellsfargo.com", "chase.com", "citi.com", "americanexpress.com",
