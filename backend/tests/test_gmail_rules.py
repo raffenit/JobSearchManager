@@ -56,6 +56,44 @@ class TestIsJobRelated:
             "team@corp.example", "Product update: new features inside", ""
         )
 
+    def test_linkedin_non_job_mail_dropped(self) -> None:
+        # LinkedIn Learning/notifications share the job-alert domain; they
+        # must not pass on domain alone — subject keywords are required.
+        assert not is_job_related(
+            "messages-noreply@linkedin.com",
+            "Rachael, explore these courses on skills you follow",
+            "Keep developing your skills",
+        )
+        assert not is_job_related(
+            "messages-noreply@linkedin.com",
+            "Learning Spotlight: Human Skills Are Your Career Advantage",
+            "Build the Skills that Help You Adapt",
+        )
+        # A real LinkedIn job alert still passes via subject keywords.
+        assert is_job_related(
+            "messages-noreply@linkedin.com",
+            "Software Engineer jobs in Dallas, TX",
+            "",
+        )
+
+    def test_promo_offer_subjects_dropped(self) -> None:
+        # Bare "offer" is a promo keyword, not a job signal.
+        assert not is_job_related(
+            "googlehealth-noreply@google.com",
+            "Your exclusive offer on the perfect gift",
+            "Make their season bright",
+        )
+        assert not is_job_related(
+            "no-reply+x@toast-restaurants.com",
+            "BEST OFFER EVER: Free Boba Now, Bonus Voucher Later!",
+            "Give Fat Straws gift cards and enjoy a FREE boba tea",
+            is_bulk=True,
+        )
+        # "job offer" phrasing still passes through the "job" keyword.
+        assert is_job_related(
+            "recruiter@gmail.com", "We'd like to extend a job offer", ""
+        )
+
     def test_watched_domain_always_related(self) -> None:
         watched = {"actalent.com", "mykelly.com"}
         # No job keywords — only the watched domain makes it related.

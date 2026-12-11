@@ -34,8 +34,12 @@ _DOMAIN_SOURCES: dict[str, MailSource] = {
     "rippling.com": MailSource.ATS,
 }
 
+# NOTE: bare "offer" is deliberately absent — promo subjects ("exclusive
+# offer", "best offer ever") outnumber job offers, and "job offer" is still
+# caught by "job". "jobs" is included for board-alert subjects ("X jobs in
+# Dallas").
 _JOB_KEYWORD_RE = re.compile(
-    r"\b(application|applying|applied|interview|offer|position|role|job|opportunity|"
+    r"\b(application|applying|applied|interview|position|role|job|jobs|opportunity|"
     r"candidate|recruiter|recruiting|hiring|resume|cv|vacancy|screening|"
     r"assessment|next steps|status update|your application)\b",
     re.IGNORECASE,
@@ -88,12 +92,16 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Score threshold for is_job_related/job_score. ATS/board domains start at 4
-# so they pass unless a negative pattern hits; generic senders need a
+# Score threshold for is_job_related/job_score. ATS domains start at 4 so
+# they pass unless a negative pattern hits; generic senders need a
 # subject-level job keyword (3) plus at most one penalty. Scores in
 # (0, JOB_SCORE_THRESHOLD) from unclassified senders go to human review.
 JOB_SCORE_THRESHOLD = 3
 _ATS_DOMAIN_SCORE = 4
+# LinkedIn sends heavy non-job volume (Learning, messaging, connections)
+# from the same domain as job alerts, so it needs keyword evidence on top
+# of the domain bonus. Indeed is job-alert-only and keeps the full score.
+_LINKEDIN_DOMAIN_SCORE = 2
 _SUBJECT_KEYWORD_SCORE = 3
 _SNIPPET_KEYWORD_SCORE = 1
 _RECRUITER_LOCAL_SCORE = 1
@@ -129,8 +137,11 @@ def job_score(
     if domain and _domain_matches(domain, watched_domains):
         return JOB_SCORE_THRESHOLD + 2
 
+    source = classify_sender(from_header)
     score = 0
-    if classify_sender(from_header) != MailSource.OTHER:
+    if source == MailSource.LINKEDIN_ALERT:
+        score += _LINKEDIN_DOMAIN_SCORE
+    elif source != MailSource.OTHER:
         score += _ATS_DOMAIN_SCORE
     if _JOB_KEYWORD_RE.search(subject):
         score += _SUBJECT_KEYWORD_SCORE
@@ -143,7 +154,7 @@ def job_score(
         score -= _NEGATIVE_SUBJECT_PENALTY
     # Bulk penalty only applies to unclassified senders — ATS/board mail
     # legitimately carries List-Unsubscribe and must not be penalized for it.
-    if is_bulk and classify_sender(from_header) == MailSource.OTHER:
+    if is_bulk and source == MailSource.OTHER:
         score -= _BULK_PENALTY
     return score
 
