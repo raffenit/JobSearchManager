@@ -46,6 +46,9 @@ archive/legacy-cli/  old Python CLI, kept for reference
 - `ai_artifacts` (planned) — generated outputs (cover letters, briefs, gap
   analyses, interview kits) with `application_id`, `kind`, prompt-template
   version, and content.
+- `resume_blocks` (planned) — master resume decomposed into atomic,
+  reusable units (headline, summary, per-role bullets, skills) so a tailored
+  resume is assembled per application rather than regenerated from scratch.
 
 ## Build order
 
@@ -90,6 +93,29 @@ one-shot structured generation and stored as artifacts.
 **Deferred / rejected:** DISC voice interviewer, Zoom chat extraction, "teach
 ChatGPT your writing style" — ChatGPT-app-specific or trivial, not worth
 porting.
+
+## Resume tailoring (planned)
+
+Motivation: LinkedIn's own "resume suggestions" show the pattern — per-job,
+emphasize different bullets/skills/headline framing (e.g. "Senior software +
+AI + healthtech" for an ML role vs. "medical device regulatory/compliance"
+for a TPM role). We do this deliberately instead of trusting LinkedIn's black
+box.
+
+Design:
+
+1. **Master resume → `resume_blocks`**: parse the master resume once into
+   atomic blocks (headline, summary, per-role achievement bullets, skill
+   terms). User curates/reorders in a Resume view.
+2. **Per-application tailoring**: for a given `application`/`job_listing`,
+   score blocks against the JD (keyword-gap scorer first; LLM ranking later),
+   select + order the top bullets, optionally rewrite phrasing via
+   `prompts/` template → stored as `ai_artifacts` kind=`tailored_resume`.
+3. **Export**: render the selection to PDF/DOCX (plain-text/markdown first,
+   real template later) for download/attach.
+
+Non-goals for v1: no ATS-format guessing, no cover-letter merging (separate
+artifact), no auto-submit.
 
 ## Deploy
 
