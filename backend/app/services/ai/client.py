@@ -126,7 +126,14 @@ def _chat_once(
         raise _ProviderUnavailable(f"{provider.name}: HTTP {response.status_code}")
     response.raise_for_status()
     data = response.json()
-    return data["choices"][0]["message"]["content"]
+    message = (data.get("choices") or [{}])[0].get("message") or {}
+    content = message.get("content")
+    # Some providers return content as a list of parts.
+    if isinstance(content, list):
+        content = "".join(
+            part.get("text", "") for part in content if isinstance(part, dict)
+        )
+    return content if isinstance(content, str) else ""
 
 
 class _ProviderUnavailable(RuntimeError):
