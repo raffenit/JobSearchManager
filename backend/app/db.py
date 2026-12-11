@@ -50,6 +50,9 @@ def _migrate_sqlite(engine) -> None:
         },
         "joblisting": {
             "tracked_org_id": "INTEGER REFERENCES trackedorg(id)",
+            "salary_min": "REAL",
+            "salary_max": "REAL",
+            "salary_text": "TEXT",
         },
         "userprofile": {
             "employment_types": "TEXT",

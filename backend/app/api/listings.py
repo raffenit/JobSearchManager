@@ -76,11 +76,10 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
     """
     profile = session.exec(select(UserProfile)).first()
     resume_text = profile.resume_text if profile else None
+    # Score everything with a description — filtered rows keep correct
+    # scores so a Restore shows the right number.
     listings = session.exec(
-        select(JobListing).where(
-            JobListing.description.is_not(None),
-            JobListing.status != ListingStatus.FILTERED,
-        )
+        select(JobListing).where(JobListing.description.is_not(None))
     ).all()
     semantic = (
         similarity_scores(

@@ -98,6 +98,9 @@ class JobListing(SQLModel, table=True):
     location: Optional[str] = None
     description: Optional[str] = None
     match_score: Optional[float] = None
+    salary_min: Optional[float] = None
+    salary_max: Optional[float] = None
+    salary_text: Optional[str] = None
     status: ListingStatus = Field(default=ListingStatus.NEW, index=True)
     application_id: Optional[int] = Field(default=None, foreign_key="application.id")
     tracked_org_id: Optional[int] = Field(
@@ -105,6 +108,13 @@ class JobListing(SQLModel, table=True):
     )
     first_seen_at: datetime = Field(default_factory=utcnow)
     last_seen_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def seniority(self) -> Optional[str]:
+        from app.services.jobsources.seniority import parse_level
+
+        level = parse_level(self.title)
+        return level.key if level else None
 
 
 class Thread(SQLModel, table=True):
@@ -317,6 +327,10 @@ class JobListingRead(SQLModel):
     location: Optional[str]
     description: Optional[str]
     match_score: Optional[float]
+    salary_min: Optional[float]
+    salary_max: Optional[float]
+    salary_text: Optional[str]
+    seniority: Optional[str]
     status: ListingStatus
     tracked_org_id: Optional[int]
     first_seen_at: datetime
