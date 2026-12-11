@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ApplicationInput } from '../api'
 import type { Application, ApplicationKind, ApplicationStage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, StageBadge } from '../components/badges'
+import { STAGE_LABELS, STAGE_ORDER } from '../components/badges'
 
 interface PipelineViewProps {
   applications: Application[]
@@ -122,7 +122,15 @@ export function PipelineView({
                 <span className="text-xs text-neutral-500">{items.length}</span>
               </header>
               <ul className="flex flex-col gap-2">
-                {items.map((app) => (
+                {items.map((app) => {
+                  // Staffing cards lead with the agency name — the role is
+                  // generic ("Staffing") and the stage column already says
+                  // where it is, so neither earns top billing.
+                  const isStaffing = app.kind === 'staffing'
+                  const title = isStaffing ? app.company : app.role
+                  const subtitle = isStaffing ? app.role : app.company
+                  const showSubtitle = !(isStaffing && app.role === 'Staffing')
+                  return (
                   <li key={app.id} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -133,14 +141,15 @@ export function PipelineView({
                             rel="noreferrer"
                             className="text-sm font-medium text-sky-300 hover:text-sky-200"
                           >
-                            {app.role} ↗
+                            {title} ↗
                           </a>
                         ) : (
-                          <p className="text-sm font-medium">{app.role}</p>
+                          <p className="text-sm font-medium">{title}</p>
                         )}
-                        <p className="text-xs text-neutral-400">{app.company}</p>
+                        {showSubtitle && (
+                          <p className="text-xs text-neutral-400">{subtitle}</p>
+                        )}
                       </div>
-                      <StageBadge stage={app.stage} />
                     </div>
                     <div className="mt-2 flex items-center gap-2">
                       <select
@@ -162,7 +171,8 @@ export function PipelineView({
                       </button>
                     </div>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             </section>
           )
