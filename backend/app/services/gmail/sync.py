@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 from app.models import (
     Application,
+    BlockedSender,
     MailSource,
     Message,
     MessageDirection,
@@ -123,6 +124,8 @@ def _upsert_thread(
     applications: list[Application],
     own_email: str | None,
     watched_domains: set[str],
+    blocked_domains: set[str],
+    blocked_emails: set[str],
     stats: SyncStats,
 ) -> None:
     provider_thread_id = thread_data.get("id", "")
@@ -135,7 +138,8 @@ def _upsert_thread(
     parsed = parse_message(latest, own_email)
 
     score = job_score(
-        parsed.sender, parsed.subject, parsed.snippet, watched_domains, parsed.is_bulk
+        parsed.sender, parsed.subject, parsed.snippet, watched_domains,
+        parsed.is_bulk, blocked_domains, blocked_emails,
     )
     # Borderline = unclassified sender with a weak-but-nonzero score. These
     # are stored flagged for human review rather than dropped — the verdicts
@@ -252,6 +256,9 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
     try:
         state = session.get(SyncState, GMAIL_SOURCE)
         watched_domains = {o.domain for o in session.exec(select(TrackedOrg)).all()}
+        blocked = session.exec(select(BlockedSender)).all()
+        blocked_domains = {b.pattern for b in blocked if b.kind == "domain"}
+        blocked_emails = {b.pattern for b in blocked if b.kind == "email"}
         thread_ids, _ = _collect_thread_ids(client, state, stats, watched_domains)
 
         applications = list(session.exec(select(Application)).all())
@@ -263,7 +270,8 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
                 stats.errors.append(f"thread {tid}: {exc}")
                 continue
             _upsert_thread(
-                session, thread_data, applications, own_email, watched_domains, stats
+                session, thread_data, applications, own_email, watched_domains,
+                blocked_domains, blocked_emails, stats,
             )
             # Commit in batches so a mid-sync failure doesn't roll back hours
             # of ingested threads (dedup makes re-processing cheap).

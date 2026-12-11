@@ -24,6 +24,8 @@ export interface Application {
   updated_at: string
 }
 
+export type JunkReason = 'sender' | 'topic' | 'personal' | 'other'
+
 export interface Thread {
   id: number
   source: MailSource
@@ -35,6 +37,14 @@ export interface Thread {
   match_score: number
   needs_review: boolean
   review_verdict: 'relevant' | 'junk' | null
+  junk_reason: JunkReason | null
+}
+
+export interface BlockedSender {
+  id: number
+  pattern: string
+  kind: 'domain' | 'email'
+  created_at: string
 }
 
 export interface Message {

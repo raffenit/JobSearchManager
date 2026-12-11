@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Application, Message, Thread } from '../types'
+import type { Application, JunkReason, Message, Thread } from '../types'
 import { SourceBadge } from '../components/badges'
 import { GmailBar, type GmailStatus } from '../components/GmailBar'
 
@@ -67,10 +67,19 @@ export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
     }
   }
 
-  const reviewThread = async (threadId: number, verdict: 'relevant' | 'junk') => {
+  const reviewThread = async (
+    threadId: number,
+    verdict: 'relevant' | 'junk',
+    reason?: JunkReason,
+    blockDomain?: string | null,
+  ) => {
     setError(null)
     try {
-      await api.updateThread(threadId, { review_verdict: verdict })
+      await api.updateThread(threadId, {
+        review_verdict: verdict,
+        junk_reason: verdict === 'junk' ? reason ?? null : null,
+      })
+      if (blockDomain) await api.createBlockedSender(blockDomain)
       await loadThreads()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save review')
@@ -131,7 +140,9 @@ export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
             thread={thread}
             applications={applications}
             onLink={(appId) => void linkThread(thread.id, appId)}
-            onReview={(verdict) => reviewThread(thread.id, verdict)}
+            onReview={(verdict, reason, blockDomain) =>
+              reviewThread(thread.id, verdict, reason, blockDomain)
+            }
           />
         ))}
       </ul>
@@ -195,6 +206,18 @@ const CheckIcon = () => (
   </svg>
 )
 
+const JUNK_REASONS: { value: JunkReason; label: string }[] = [
+  { value: 'sender', label: 'Sender' },
+  { value: 'topic', label: 'Topic' },
+  { value: 'personal', label: 'Personal' },
+  { value: 'other', label: 'Other' },
+]
+
+function senderDomain(counterpart: string | null): string | null {
+  const match = counterpart?.match(/@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/)
+  return match ? match[1].toLowerCase().replace(/^www\./, '') : null
+}
+
 function ThreadRow({
   thread,
   applications,
@@ -204,18 +227,25 @@ function ThreadRow({
   thread: Thread
   applications: Application[]
   onLink: (applicationId: number | null) => void
-  onReview: (verdict: 'relevant' | 'junk') => Promise<void>
+  onReview: (verdict: 'relevant' | 'junk', reason?: JunkReason, blockDomain?: string | null) => Promise<void>
 }) {
   const [reviewing, setReviewing] = useState(false)
+  const [junkMode, setJunkMode] = useState(false)
+  const [blockSender, setBlockSender] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [msgsLoading, setMsgsLoading] = useState(false)
   const [msgsError, setMsgsError] = useState<string | null>(null)
 
-  const submitReview = async (verdict: 'relevant' | 'junk') => {
+  const submitReview = async (verdict: 'relevant' | 'junk', reason?: JunkReason) => {
     setReviewing(true)
     try {
-      await onReview(verdict)
+      await onReview(
+        verdict,
+        reason,
+        verdict === 'junk' && blockSender ? senderDomain(thread.counterpart) : null,
+      )
+      setJunkMode(false)
     } finally {
       setReviewing(false)
     }
@@ -270,7 +300,7 @@ function ThreadRow({
           {!thread.needs_review && (
             <IconButton
               label="Mark as junk"
-              onClick={() => void submitReview('junk')}
+              onClick={() => setJunkMode(true)}
               disabled={reviewing}
               danger
             >
@@ -300,12 +330,38 @@ function ThreadRow({
           </IconButton>
           <IconButton
             label="Mark junk"
-            onClick={() => void submitReview('junk')}
+            onClick={() => setJunkMode(true)}
             disabled={reviewing}
             danger
           >
             <TrashIcon />
           </IconButton>
+        </div>
+      )}
+      {junkMode && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-neutral-500">why junk?</span>
+          {JUNK_REASONS.map(({ value, label }) => (
+            <button
+              key={value}
+              onClick={() => void submitReview('junk', value)}
+              disabled={reviewing}
+              className="rounded-md bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300 hover:bg-neutral-700 disabled:opacity-50"
+            >
+              {label}
+            </button>
+          ))}
+          {senderDomain(thread.counterpart) && (
+            <label className="ml-1 flex items-center gap-1 text-xs text-neutral-400">
+              <input
+                type="checkbox"
+                checked={blockSender}
+                onChange={(e) => setBlockSender(e.target.checked)}
+                className="accent-red-500"
+              />
+              block sender
+            </label>
+          )}
         </div>
       )}
       <p className="mt-2 text-sm font-medium">{thread.subject}</p>

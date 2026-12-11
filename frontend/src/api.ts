@@ -1,7 +1,9 @@
 import type {
   Application,
+  BlockedSender,
   ApplicationStage,
   JobListing,
+  JunkReason,
   ListingStatus,
   MailSource,
   Message,
@@ -66,8 +68,17 @@ export const api = {
   listMessages: (threadId: number) => request<Message[]>(`/threads/${threadId}/messages`),
   updateThread: (
     threadId: number,
-    patch: { application_id?: number | null; review_verdict?: 'relevant' | 'junk' | null },
+    patch: {
+      application_id?: number | null
+      review_verdict?: 'relevant' | 'junk' | null
+      junk_reason?: JunkReason | null
+    },
   ) => request<Thread>(`/threads/${threadId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  listBlockedSenders: () => request<BlockedSender[]>('/blocked-senders'),
+  createBlockedSender: (pattern: string) =>
+    request<BlockedSender>('/blocked-senders', { method: 'POST', body: JSON.stringify({ pattern }) }),
+  deleteBlockedSender: (id: number) =>
+    request<void>(`/blocked-senders/${id}`, { method: 'DELETE' }),
 
   gmailStatus: () =>
     request<{ configured: boolean; connected: boolean; email: string | null; last_sync_at: string | null }>(

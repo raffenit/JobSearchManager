@@ -96,6 +96,9 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     # Job-alert lifecycle mail (LinkedIn "keep receiving alerts?",
     # expiry warnings) — about alerts, not actual postings.
     r"continue receiving job alerts|haven't checked (?:this|your) job alert|"
+    r"turned off (?:your |this )?job alerts?|disabled job alerts?|"
+    r"job alerts?[^.]{0,80}(?:created|set up|confirmed|activated)|"
+    r"(?:created|set up|confirmed|activated)[^.]{0,40}job alerts?|"
     r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b",
     re.IGNORECASE,
 )
@@ -157,18 +160,26 @@ def job_score(
     snippet: str,
     watched_domains: Container[str] = (),
     is_bulk: bool = False,
+    blocked_domains: Container[str] = (),
+    blocked_emails: Container[str] = (),
 ) -> int:
     """Heuristic job-relatedness score — higher is more likely job mail.
 
     Watched-org domains short-circuit to a passing score. Known ATS/board
     domains get a strong base. Generic senders need subject-level keywords;
     snippet-only hits, bulk-mail headers, and marketing subject patterns all
-    push the score down.
+    push the score down. User-blocked senders score 0 (watched orgs still
+    win — explicit watch intent overrides a block).
     """
     domain = _sender_domain(from_header)
     if domain and _domain_matches(domain, watched_domains):
         return JOB_SCORE_THRESHOLD + 2
     if domain and _domain_matches(domain, _NON_JOB_SENDER_DOMAINS):
+        return 0
+    if domain and _domain_matches(domain, blocked_domains):
+        return 0
+    address = extract_email_address(from_header).lower()
+    if address and address in blocked_emails:
         return 0
 
     source = classify_sender(from_header)
@@ -179,7 +190,12 @@ def job_score(
         score += _ATS_DOMAIN_SCORE
     if _JOB_KEYWORD_RE.search(subject):
         score += _SUBJECT_KEYWORD_SCORE
-    elif _JOB_KEYWORD_RE.search(snippet):
+    elif (
+        source != MailSource.LINKEDIN_ALERT
+        and _JOB_KEYWORD_RE.search(snippet)
+    ):
+        # Snippet-only hits are too weak for LinkedIn's volume — Learning
+        # and notification mail routinely mention "role"/"skills" in previews.
         score += _SNIPPET_KEYWORD_SCORE
     local = _sender_local_part(from_header).lower()
     # Token match, not substring: "jobalerts-noreply" must not count as a
@@ -209,11 +225,14 @@ def is_job_related(
     snippet: str,
     watched_domains: Container[str] = (),
     is_bulk: bool = False,
+    blocked_domains: Container[str] = (),
+    blocked_emails: Container[str] = (),
 ) -> bool:
     """True if the thread is plausibly job-search related (score ≥ threshold)."""
-    return job_score(from_header, subject, snippet, watched_domains, is_bulk) >= (
-        JOB_SCORE_THRESHOLD
-    )
+    return job_score(
+        from_header, subject, snippet, watched_domains, is_bulk,
+        blocked_domains, blocked_emails,
+    ) >= JOB_SCORE_THRESHOLD
 
 
 _DOMAIN_JUNK = re.compile(r"[^a-z0-9.-]+")

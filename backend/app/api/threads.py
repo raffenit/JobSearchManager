@@ -15,6 +15,8 @@ from app.models import (
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
+JUNK_REASONS = {"sender", "topic", "personal", "other"}
+
 
 @router.get("", response_model=list[ThreadRead])
 def list_threads(
@@ -73,6 +75,15 @@ def update_thread(
             )
         thread.needs_review = False
         thread.reviewed_at = utcnow() if verdict is not None else None
+    if (
+        "junk_reason" in data
+        and data["junk_reason"] is not None
+        and data["junk_reason"] not in JUNK_REASONS
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="junk_reason must be one of: " + ", ".join(sorted(JUNK_REASONS)),
+        )
     for field, value in data.items():
         setattr(thread, field, value)
     session.add(thread)

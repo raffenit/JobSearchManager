@@ -35,6 +35,7 @@ def _migrate_sqlite(engine) -> None:
             "needs_review": "BOOLEAN NOT NULL DEFAULT 0",
             "review_verdict": "TEXT",
             "reviewed_at": "DATETIME",
+            "junk_reason": "TEXT",
         },
         "trackedorg": {
             "careers_url": "TEXT",

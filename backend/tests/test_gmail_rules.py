@@ -78,6 +78,27 @@ class TestIsJobRelated:
             "Intelligence Engineer in United States?",
             "We noticed you haven't checked this job alert in over 90 days.",
         )
+        # LinkedIn Learning lifecycle/spotlight mail is about alerts or
+        # skills, not postings — even when the snippet mentions "role".
+        assert not is_job_related(
+            "messages-noreply@linkedin.com",
+            "Learning Spotlight: Influence with Impact",
+            "Persuasion Skills for Every Role",
+        )
+        # Alert-creation confirmations are lifecycle mail too.
+        assert not is_job_related(
+            "jobalerts-noreply@linkedin.com",
+            "Rachael: your job alert for Product Manager in Irving, Texas, "
+            "United States has been created",
+            "See your latest job matches",
+        )
+        # Auto-disabled alerts are lifecycle mail too.
+        assert not is_job_related(
+            "jobalerts-noreply@linkedin.com",
+            "We've turned off your job alert for Researcher in Dallas-Fort "
+            "Worth Metroplex",
+            "We turned off this job alert since you haven't viewed it.",
+        )
         # A real LinkedIn job alert still passes via subject keywords.
         assert is_job_related(
             "jobalerts-noreply@linkedin.com",
@@ -149,6 +170,34 @@ class TestIsJobRelated:
         # A watched finance company still wins over the blocklist.
         assert is_job_related(
             "talent@wellsfargo.com", "Following up", "", {"wellsfargo.com"}
+        )
+
+    def test_blocked_senders_score_zero(self) -> None:
+        # User-blocked domain kills even keyword-rich mail.
+        assert not is_job_related(
+            "recruiter@spammy.example",
+            "Urgent: your application needs attention",
+            "",
+            blocked_domains={"spammy.example"},
+        )
+        # Subdomains of a blocked domain are blocked too.
+        assert not is_job_related(
+            "bot@mail.spammy.example", "job offer inside", "",
+            blocked_domains={"spammy.example"},
+        )
+        # Full-address blocks only hit that address.
+        assert not is_job_related(
+            "claire@hoa.example", "Interview scheduling", "",
+            blocked_emails={"claire@hoa.example"},
+        )
+        assert is_job_related(
+            "other@hoa.example", "Interview scheduling", "",
+            blocked_emails={"claire@hoa.example"},
+        )
+        # Watched orgs override a user block.
+        assert is_job_related(
+            "recruiter@spammy.example", "hello", "",
+            watched_domains={"spammy.example"}, blocked_domains={"spammy.example"},
         )
 
     def test_watched_domain_always_related(self) -> None:

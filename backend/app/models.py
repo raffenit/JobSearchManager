@@ -104,6 +104,9 @@ class Thread(SQLModel, table=True):
     match_score: int = 0
     needs_review: bool = Field(default=False, index=True)
     review_verdict: Optional[str] = None
+    # Why the user labeled it junk: "sender" | "topic" | "personal" |
+    # "other" — structured training signal alongside the verdict.
+    junk_reason: Optional[str] = None
     reviewed_at: Optional[datetime] = None
 
     application: Optional[Application] = Relationship(back_populates="threads")
@@ -217,6 +220,29 @@ class MessageRead(SQLModel):
 class ThreadUpdate(SQLModel):
     application_id: Optional[int] = None
     review_verdict: Optional[str] = None  # "relevant" | "junk"
+    junk_reason: Optional[str] = None  # "sender" | "topic" | "personal" | "other"
+
+
+class BlockedSender(SQLModel, table=True):
+    """Sender the user marked as always-junk — domain or full address.
+    Checked by the classifier before scoring; watched orgs still win."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    pattern: str = Field(unique=True, index=True)  # lowercase domain or email
+    kind: str = "domain"  # "domain" | "email"
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class BlockedSenderCreate(SQLModel):
+    pattern: str
+    kind: Optional[str] = None  # auto-detected from "@" when omitted
+
+
+class BlockedSenderRead(SQLModel):
+    id: int
+    pattern: str
+    kind: str
+    created_at: datetime
 
 
 class TrackedOrgCreate(SQLModel):

@@ -1,3 +1,4 @@
+import { BlockedSenders } from '../components/BlockedSenders'
 import { ProfileCard } from '../components/ProfileCard'
 import { ResumeCard } from '../components/ResumeCard'
 import { TrackedOrgs } from '../components/TrackedOrgs'
@@ -9,6 +10,7 @@ export function ProfileView() {
       <ProfileCard />
       <ResumeCard onUploaded={() => {}} />
       <TrackedOrgs onChanged={async () => {}} />
+      <BlockedSenders />
     </div>
   )
 }
