@@ -7,6 +7,7 @@ import { InboxView } from './views/InboxView'
 import { JobsView } from './views/JobsView'
 import { PipelineView } from './views/PipelineView'
 import { ProfileView } from './views/ProfileView'
+import { Logo } from './components/Logo'
 
 type Tab = 'dashboard' | 'profile' | 'pipeline' | 'staffing' | 'jobs' | 'inbox'
 
@@ -54,7 +55,10 @@ export default function App() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex items-center gap-1 border-b border-neutral-800 px-4 py-3">
-        <h1 className="mr-4 text-base font-semibold">Job Search</h1>
+        <span className="mr-4 flex items-center gap-2 text-sky-400">
+          <Logo />
+          <h1 className="text-base font-semibold text-neutral-100">Job Search</h1>
+        </span>
         <nav className="flex gap-1">
           {TABS.map(({ id, label }) => (
             <button
