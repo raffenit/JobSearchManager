@@ -49,6 +49,7 @@ class LLMProvider:
     base_url: str
     api_key: str
     model: str
+    embedding_model: str = ""
 
     @property
     def chat_url(self) -> str:
@@ -72,6 +73,7 @@ def _parse_provider_entries(entries: Any) -> list[LLMProvider]:
                 base_url=base_url,
                 api_key=str(entry.get("api_key") or ""),
                 model=model,
+                embedding_model=str(entry.get("embedding_model") or ""),
             )
         )
     return providers

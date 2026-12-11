@@ -19,6 +19,7 @@ from app.models import (
     UserProfile,
     utcnow,
 )
+from app.services.ai.embeddings import similarity_scores
 from app.services.jobsources.base import JobPosting, make_client
 from app.services.jobsources.fetch_page import fetch_posting_text
 from app.services.jobsources.poller import PollStats, poll_all
@@ -63,22 +64,35 @@ def poll_now(session: Session = Depends(get_session)) -> dict:
 
 @router.post("/score")
 def score_listings(session: Session = Depends(get_session)) -> dict:
-    """(Re)compute keyword match scores for every listing with a description."""
+    """(Re)compute match scores for every listing with a description.
+
+    Prefers embedding cosine similarity (semantic); falls back to
+    IDF-weighted keyword coverage when embeddings are unavailable.
+    """
     profile = session.exec(select(UserProfile)).first()
     resume_text = profile.resume_text if profile else None
     listings = session.exec(
         select(JobListing).where(JobListing.description.is_not(None))
     ).all()
+    semantic = (
+        similarity_scores(resume_text, [l.description for l in listings])
+        if resume_text
+        else None
+    )
     df = corpus_df([l.description for l in listings])
     scored = 0
-    for listing in listings:
-        score = match_score(listing.description, resume_text, df, len(listings))
+    for i, listing in enumerate(listings):
+        score = (
+            semantic[i]
+            if semantic is not None
+            else match_score(listing.description, resume_text, df, len(listings))
+        )
         if score is not None and score != listing.match_score:
             listing.match_score = score
             session.add(listing)
             scored += 1
     session.commit()
-    return {"scored": scored, "total": len(listings)}
+    return {"scored": scored, "total": len(listings), "method": "semantic" if semantic is not None else "keyword"}
 
 
 @router.post("/enrich")
@@ -160,6 +174,16 @@ def _enrich_worker() -> None:
                         session.commit()
             finally:
                 client.close()
+            # Upgrade keyword scores to embedding similarity where possible.
+            if resume_text:
+                described = [l for l in listings if l.description]
+                semantic = similarity_scores(
+                    resume_text, [l.description for l in described]
+                )
+                if semantic is not None:
+                    for listing, score in zip(described, semantic):
+                        listing.match_score = score
+                        session.add(listing)
             session.commit()
     finally:
         with _enrich_lock:

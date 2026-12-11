@@ -135,17 +135,39 @@ def _maybe_describe(
         session.add(listing)
 
 
+def _embed_or_none(text: str) -> list[float] | None:
+    try:
+        from app.services.ai.embeddings import embed_texts
+
+        return embed_texts([text[:8000]])[0]
+    except Exception:
+        return None
+
+
 def _maybe_score(
     session: Session,
     listing: JobListing,
     resume_text: str | None,
     df: dict[str, int],
     n_docs: int,
+    resume_vec: list[float] | None,
 ) -> None:
-    """Fill match_score once a description exists; cheap keyword coverage."""
+    """Fill match_score once a description exists.
+
+    Prefers embedding cosine vs the resume; falls back to IDF-weighted
+    keyword coverage when embeddings are unavailable.
+    """
     if not listing.description or listing.match_score is not None:
         return
-    score = match_score(listing.description, resume_text, df, n_docs)
+    score = None
+    if resume_vec is not None:
+        from app.services.ai.embeddings import cosine
+
+        vec = _embed_or_none(listing.description)
+        if vec is not None:
+            score = round(100 * cosine(resume_vec, vec), 1)
+    if score is None:
+        score = match_score(listing.description, resume_text, df, n_docs)
     if score is not None:
         listing.match_score = score
         session.add(listing)
@@ -177,10 +199,11 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
     resume_text = profile.resume_text if profile else None
     descriptions = session.exec(select(JobListing.description)).all()
     df = corpus_df(list(descriptions))
+    resume_vec = _embed_or_none(resume_text) if resume_text else None
     for posting in postings:
         listing, created = upsert_listing(session, org, adapter.name, posting)
         _maybe_describe(session, org, adapter, posting, listing, created, budget, client)
-        _maybe_score(session, listing, resume_text, df, len(descriptions))
+        _maybe_score(session, listing, resume_text, df, len(descriptions), resume_vec)
         if created:
             stats.new += 1
         else:
