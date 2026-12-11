@@ -95,8 +95,8 @@ def parse_target_locations(text: str | None) -> GeoFilter:
     low = text.lower()
 
     # States explicitly named in the target text (names and codes).
-    for name, code in _STATE_CODES.items():
-        if re.search(rf"\b{re.escape(name.lower())}\b", low) or re.search(
+    for code, name in _STATE_CODES.items():
+        if re.search(rf"\b{re.escape(name)}\b", low) or re.search(
             rf"\b{code.lower()}\b", low
         ):
             geo.states.add(code)
