@@ -25,3 +25,6 @@ backend/.venv/
 # Node (frontend/ also has its own .gitignore)
 node_modules/
 dist/
+
+# Per-user legacy CLI config (may hold personal job-search settings)
+archive/legacy-cli/res/config.json
