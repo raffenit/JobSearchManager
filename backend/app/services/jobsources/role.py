@@ -21,6 +21,19 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 # Tokens too generic to count as domain evidence on their own.
 _GENERIC = {"and", "for", "the", "of", "in", "a", "an", "to", "with"}
 
+# Title/seniority words carry no domain signal — "Senior Medical Director"
+# must not keep just because "medical" + "director" each appear in the
+# keyword list. Full-phrase hits are unaffected; this only narrows the
+# two-token fallback.
+_TITLE_WORDS = {
+    "director", "manager", "engineer", "scientist", "specialist",
+    "coordinator", "associate", "analyst", "developer", "administrator",
+    "consultant", "representative", "officer", "executive", "assistant",
+    "technician", "architect", "designer", "lead", "leader", "head",
+    "chief", "principal", "staff", "senior", "junior", "president",
+    "supervisor", "intern", "fellow", "vp",
+}
+
 
 @dataclass
 class RoleFilter:
@@ -86,6 +99,7 @@ def role_match(title: str | None, rf: RoleFilter) -> bool | None:
     matched_title_tokens = {
         tt
         for tt in title_tokens
-        if any(_tok_match(kt, tt) for kt in rf.tokens)
+        if tt not in _TITLE_WORDS
+        and any(_tok_match(kt, tt) for kt in rf.tokens)
     }
     return len(matched_title_tokens) >= 2

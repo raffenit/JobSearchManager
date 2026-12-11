@@ -77,3 +77,36 @@ class TestResumeEndpoints:
 
     def test_get_resume_404_without_profile(self, client: TestClient) -> None:
         assert client.get("/api/profile/resume").status_code == 404
+
+
+class TestCleanResumeText:
+    def test_strips_contact_and_closers(self) -> None:
+        from app.services.resume import clean_resume_text
+
+        raw = (
+            "Jane Doe\n"
+            "jane@example.com | 555-123-4567 | linkedin.com/in/jane\n"
+            "Austin, TX\n\n"
+            "Experience\n"
+            "- Built Python pipelines at Acme\n\n"
+            "References available upon request\n"
+        )
+        clean = clean_resume_text(raw)
+        assert "jane@example.com" not in clean
+        assert "555-123-4567" not in clean
+        assert "linkedin.com" not in clean
+        assert "References available" not in clean
+        assert "Built Python pipelines" in clean
+        assert "Jane Doe" in clean  # name line kept — too risky to detect
+
+    def test_urls_inside_bullets_survive(self) -> None:
+        from app.services.resume import clean_resume_text
+
+        raw = "- Shipped https://github.com/me/project for internal tools\n"
+        assert "github.com" in clean_resume_text(raw)
+
+    def test_empty(self) -> None:
+        from app.services.resume import clean_resume_text
+
+        assert clean_resume_text(None) == ""
+        assert clean_resume_text("") == ""

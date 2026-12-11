@@ -62,3 +62,24 @@ class TestRoleMatch:
         rf = _rf()
         assert role_match(None, rf) is False
         assert role_match("", rf) is False
+
+
+class TestTitleWordNoise:
+    KEYWORDS = (
+        "data science, data scientist, scientist, lab director, "
+        "laboratory director, lab systems, project manager, medical writing"
+    )
+
+    def test_seniority_words_dont_inflate_fallback(self) -> None:
+        rf = parse_role_keywords(self.KEYWORDS)
+        # "medical" isn't even a keyword here, but "director" + a domain
+        # token must not count — director is a title word.
+        assert role_match("Senior Medical Director", rf) is False
+        assert role_match("Director, Talent Management", rf) is False
+
+    def test_domain_bigram_still_matches(self) -> None:
+        rf = parse_role_keywords(self.KEYWORDS)
+        assert role_match("Lab Systems Engineer", rf) is True
+        assert role_match("Senior Project Manager, Diagnostic Products", rf) is True
+        assert role_match("Sr. Laboratory Director, Early Detection", rf) is True
+

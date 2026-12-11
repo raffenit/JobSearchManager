@@ -31,6 +31,57 @@ def extract_resume_text(filename: str, data: bytes) -> str:
     return text[:_MAX_CHARS]
 
 
+# Lines that carry zero job-requirement signal when comparing a resume to a
+# posting — contact details, portfolio URLs, and boilerplate closers.
+_CONTACT_LINE_RE = re.compile(
+    r"^\s*(?:"
+    r"[\w.+-]+@[\w-]+\.[\w.]+"  # email
+    r"|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}"  # phone
+    r"|(?:https?://|www\.)\S+"  # URLs (linkedin, portfolio, github)
+    r"|linkedin\.com/\S*"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_CLOSER_RE = re.compile(
+    r"references?\s+(?:are\s+)?available\s+upon\s+request|"
+    r"references?\s*:",
+    re.IGNORECASE,
+)
+
+
+_SEGMENT_SPLIT_RE = re.compile(r"\s*[|•·▪◦]\s*|\s{2,}")
+
+
+def _is_contact_segment(seg: str) -> bool:
+    seg = seg.strip(" -–—:;,.")
+    return bool(seg) and bool(_CONTACT_LINE_RE.match(seg))
+
+
+def clean_resume_text(text: str | None) -> str:
+    """Strip contact/boilerplate before resume↔job comparison.
+
+    Conservative by design: contact headers often pack email | phone |
+    LinkedIn onto one line, so lines are split on separators and only
+    pure-contact segments are dropped — a bullet mentioning a URL stays.
+    Name lines and summaries stay: a name is a handful of tokens in an
+    ~8000-char doc, and over-stripping risks removing real content.
+    """
+    if not text:
+        return ""
+    kept: list[str] = []
+    for line in text.splitlines():
+        if not line.strip() or _CLOSER_RE.search(line):
+            continue
+        segments = [s for s in _SEGMENT_SPLIT_RE.split(line) if s.strip()]
+        if segments and all(_is_contact_segment(s) for s in segments):
+            continue  # pure contact line
+        # Mixed line (e.g. "Name | email | phone"): drop contact segments.
+        kept.append(
+            " | ".join(s.strip() for s in segments if not _is_contact_segment(s)).strip(" |")
+        )
+    return "\n".join(s for s in kept if s).strip()
+
+
 def _pdf_text(data: bytes) -> str:
     try:
         from pypdf import PdfReader

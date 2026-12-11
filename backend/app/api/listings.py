@@ -76,7 +76,9 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
     IDF-weighted keyword coverage when embeddings are unavailable.
     """
     profile = session.exec(select(UserProfile)).first()
-    resume_text = profile.resume_text if profile else None
+    from app.services.resume import clean_resume_text
+
+    resume_text = clean_resume_text(profile.resume_text) if profile else None
     # Score everything with a description — filtered rows keep correct
     # scores so a Restore shows the right number.
     listings = session.exec(
@@ -151,7 +153,9 @@ def _enrich_worker() -> None:
     try:
         with Session(engine) as session:
             profile = session.exec(select(UserProfile)).first()
-            resume_text = profile.resume_text if profile else None
+            from app.services.resume import clean_resume_text
+
+            resume_text = clean_resume_text(profile.resume_text) if profile else None
             orgs = {o.id: o for o in session.exec(select(TrackedOrg)).all()}
             listings = session.exec(
                 select(JobListing).where(

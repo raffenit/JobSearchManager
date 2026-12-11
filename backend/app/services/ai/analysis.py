@@ -94,7 +94,9 @@ def analyze_application(app_id: int) -> None:
 
 def _run_analysis(session: Session, app: Application) -> None:
     profile = session.exec(select(UserProfile)).first()
-    resume_text = (profile.resume_text or "").strip() if profile else ""
+    from app.services.resume import clean_resume_text
+
+    resume_text = clean_resume_text(profile.resume_text) if profile else ""
     description, desc_source = _job_description(session, app)
 
     if not description:
