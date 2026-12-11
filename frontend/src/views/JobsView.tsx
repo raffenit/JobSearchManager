@@ -92,12 +92,16 @@ export function JobsView() {
     }
   }
 
-  const rescore = async () => {
+  const rescore = async (force = false) => {
     setScoring(true)
     setError(null)
     try {
-      const result = await api.scoreListings()
-      setNotice(`Scored ${result.scored} of ${result.total} listings`)
+      const result = await api.scoreListings(force)
+      setNotice(
+        result.stale === 0
+          ? 'All scores current — nothing to rescore'
+          : `Scored ${result.scored} of ${result.total} listings (${result.method ?? 'semantic'})`,
+      )
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Scoring failed')
@@ -167,9 +171,18 @@ export function JobsView() {
           <button
             onClick={() => void rescore()}
             disabled={scoring}
+            title="Rescore listings with stale or missing scores"
             className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
           >
             {scoring ? 'Scoring…' : 'Rescore'}
+          </button>
+          <button
+            onClick={() => void rescore(true)}
+            disabled={scoring}
+            title="Force-rescore every listing (reuses cached embeddings)"
+            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-400 hover:bg-neutral-800 disabled:opacity-50"
+          >
+            Rescore all
           </button>
           <button
             onClick={() => void enrich()}

@@ -98,6 +98,11 @@ class JobListing(SQLModel, table=True):
     location: Optional[str] = None
     description: Optional[str] = None
     match_score: Optional[float] = None
+    # Cached embedding of core_text(description) — avoids re-paying for
+    # embeddings on unchanged text across rescoring/polls.
+    embedding: Optional[str] = None
+    embedding_hash: Optional[str] = None
+    score_version: Optional[int] = None
     salary_min: Optional[float] = None
     salary_max: Optional[float] = None
     salary_text: Optional[str] = None

@@ -1,5 +1,7 @@
 """Job listings API — read feed, status actions, manual poll/score."""
 
+import json
+import logging
 import threading
 
 import httpx
@@ -26,9 +28,41 @@ from app.services.jobsources.jobtext import core_text
 from app.services.jobsources.poller import PollStats, poll_all
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.salary import extract_salary
-from app.services.jobsources.scoring import corpus_df, match_score
+from app.services.jobsources.scoring import SCORE_VERSION, corpus_df, match_score
 
 router = APIRouter(prefix="/listings", tags=["listings"])
+log = logging.getLogger(__name__)
+
+
+def _semantic_scores(
+    session: Session, listings: list[JobListing], resume_text: str
+) -> list[float] | None:
+    """Cosine similarity of each listing's core text vs the resume.
+
+    Reuses cached per-listing embeddings when the description is
+    unchanged — paid embedding APIs bill per token, so rescoring must
+    not re-embed identical text. Persists fresh vectors for changed
+    descriptions. Returns None when embeddings are unavailable.
+    """
+    from app.services.ai.embeddings import (
+        cosine,
+        embed_texts,
+        embed_texts_cached,
+    )
+
+    core_texts = [core_text(l.description) for l in listings]
+    ref_vec = embed_texts([resume_text[:8000]])[0]
+    vectors, refreshed, keys = embed_texts_cached(
+        core_texts,
+        [l.embedding_hash for l in listings],
+        [l.embedding for l in listings],
+    )
+    for i in refreshed:
+        listing = listings[i]
+        listing.embedding = json.dumps(vectors[i])
+        listing.embedding_hash = keys[i]
+        session.add(listing)
+    return [round(100 * cosine(ref_vec, v), 1) for v in vectors]
 
 # In-memory state for the background description-enrichment job.
 _enrich_state: dict = {"running": False, "done": 0, "total": 0, "errors": 0}
@@ -69,11 +103,17 @@ def poll_now(session: Session = Depends(get_session)) -> dict:
 
 
 @router.post("/score")
-def score_listings(session: Session = Depends(get_session)) -> dict:
-    """(Re)compute match scores for every listing with a description.
+def score_listings(
+    force: bool = False, session: Session = Depends(get_session)
+) -> dict:
+    """(Re)compute match scores for listings with a description.
 
-    Prefers embedding cosine similarity (semantic); falls back to
-    IDF-weighted keyword coverage when embeddings are unavailable.
+    Default rescoring is stale-only: listings scored under an older
+    SCORE_VERSION (or never scored) are recomputed; current-version rows
+    are skipped — paid embedding APIs bill per token, so unchanged work
+    must not re-spend. `force=true` rescores everything. Embedding
+    vectors are cached per description, so even a forced rescore only
+    pays for new/changed text.
     """
     profile = session.exec(select(UserProfile)).first()
     from app.services.resume import clean_resume_text
@@ -84,27 +124,46 @@ def score_listings(session: Session = Depends(get_session)) -> dict:
     listings = session.exec(
         select(JobListing).where(JobListing.description.is_not(None))
     ).all()
-    semantic = (
-        similarity_scores(
-            resume_text, [core_text(l.description) for l in listings]
-        )
-        if resume_text
-        else None
-    )
-    df = corpus_df([l.description for l in listings])
+    stale = [
+        l
+        for l in listings
+        if force or l.match_score is None or l.score_version != SCORE_VERSION
+    ]
+    if not stale:
+        return {
+            "scored": 0,
+            "total": len(listings),
+            "stale": 0,
+            "method": "cached",
+        }
+    semantic = None
+    if resume_text:
+        try:
+            semantic = _semantic_scores(session, stale, resume_text)
+        except Exception as exc:
+            log.warning("semantic scoring unavailable, using keyword: %s", exc)
+            semantic = None
+    df = corpus_df([l.description for l in stale])
     scored = 0
-    for i, listing in enumerate(listings):
+    for i, listing in enumerate(stale):
         score = (
             semantic[i]
             if semantic is not None
-            else match_score(listing.description, resume_text, df, len(listings))
+            else match_score(listing.description, resume_text, df, len(stale))
         )
         if score is not None and score != listing.match_score:
             listing.match_score = score
-            session.add(listing)
-            scored += 1
+        if listing.score_version != SCORE_VERSION:
+            listing.score_version = SCORE_VERSION
+        session.add(listing)
+        scored += 1
     session.commit()
-    return {"scored": scored, "total": len(listings), "method": "semantic" if semantic is not None else "keyword"}
+    return {
+        "scored": scored,
+        "total": len(listings),
+        "stale": len(stale),
+        "method": "semantic" if semantic is not None else "keyword",
+    }
 
 
 @router.post("/enrich")
@@ -187,6 +246,7 @@ def _enrich_worker() -> None:
                             listing.match_score = match_score(
                                 text, resume_text, df, n_docs
                             )
+                        listing.score_version = SCORE_VERSION
                         session.add(listing)
                     except Exception:
                         _enrich_state["errors"] += 1
@@ -198,12 +258,15 @@ def _enrich_worker() -> None:
             # Upgrade keyword scores to embedding similarity where possible.
             if resume_text:
                 described = [l for l in listings if l.description]
-                semantic = similarity_scores(
-                    resume_text, [core_text(l.description) for l in described]
-                )
+                try:
+                    semantic = _semantic_scores(session, described, resume_text)
+                except Exception as exc:
+                    log.warning("enrich semantic upgrade failed: %s", exc)
+                    semantic = None
                 if semantic is not None:
                     for listing, score in zip(described, semantic):
                         listing.match_score = score
+                        listing.score_version = SCORE_VERSION
                         session.add(listing)
             session.commit()
     finally:

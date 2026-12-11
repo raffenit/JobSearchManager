@@ -56,6 +56,13 @@ def significant_terms(text: str | None) -> set[str]:
     }
 
 
+# Bump when the scoring pipeline changes in a way that invalidates stored
+# match_score values (core-text extraction, resume cleaning, similarity
+# formula, score scaling). /score only recomputes listings whose
+# score_version differs unless force=true.
+SCORE_VERSION = 1
+
+
 def corpus_df(descriptions: list[str | None]) -> dict[str, int]:
     """Document frequency of each significant term across descriptions."""
     df: Counter[str] = Counter()

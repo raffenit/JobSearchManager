@@ -9,6 +9,8 @@ Providers without a working embeddings endpoint are skipped silently —
 callers fall back to keyword scoring.
 """
 
+import hashlib
+import json
 import logging
 import math
 import re
@@ -151,6 +153,70 @@ def cosine(a: list[float], b: list[float]) -> float:
     if na == 0 or nb == 0:
         return 0.0
     return dot / (na * nb)
+
+
+def content_hash(text: str) -> str:
+    """Stable hash of the exact string sent to the embedding API."""
+    return hashlib.sha256(text[:8000].encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def _parse_vector(raw: str | None) -> list[float] | None:
+    if not raw:
+        return None
+    try:
+        vec = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return vec if isinstance(vec, list) and vec and isinstance(vec[0], (int, float)) else None
+
+
+def _embedding_salt() -> str:
+    """Model identity folded into cache keys — switching embedding_model
+    invalidates stored vectors automatically."""
+    try:
+        providers = llm_providers()
+        return _embedding_model(providers[0]) if providers else ""
+    except Exception:
+        return ""
+
+
+def _cache_key(text: str, salt: str) -> str:
+    return f"{salt}:{content_hash(text)}"
+
+
+def embed_texts_cached(
+    texts: list[str],
+    cached_keys: list[str | None],
+    cached_vectors: list[str | None],
+) -> tuple[list[list[float]], set[int], list[str]]:
+    """Embed only texts whose content changed; reuse stored vectors.
+
+    Paid embedding APIs bill per token — re-embedding an unchanged job
+    description on every rescore wastes quota. `cached_keys` /
+    `cached_vectors` are the stored embedding_hash / embedding JSON per
+    text. Returns (vectors, refreshed_indices, cache_keys); callers
+    persist vectors + keys for the refreshed indices.
+    """
+    salt = _embedding_salt()
+    keys = [_cache_key(t, salt) for t in texts]
+    vectors: list[list[float] | None] = [None] * len(texts)
+    todo: list[int] = []
+    for i, text in enumerate(texts):
+        vec = (
+            _parse_vector(cached_vectors[i])
+            if cached_keys[i] == keys[i]
+            else None
+        )
+        if vec is None:
+            todo.append(i)
+        else:
+            vectors[i] = vec
+    if todo:
+        fresh = embed_texts([texts[i] for i in todo])
+        for i, vec in zip(todo, fresh):
+            vectors[i] = vec
+    assert all(v is not None for v in vectors)
+    return vectors, set(todo), keys  # type: ignore[return-value]
 
 
 def similarity_scores(reference: str, texts: list[str]) -> list[float] | None:

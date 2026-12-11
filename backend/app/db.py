@@ -53,6 +53,9 @@ def _migrate_sqlite(engine) -> None:
             "salary_min": "REAL",
             "salary_max": "REAL",
             "salary_text": "TEXT",
+            "embedding": "TEXT",
+            "embedding_hash": "TEXT",
+            "score_version": "INTEGER",
         },
         "userprofile": {
             "employment_types": "TEXT",

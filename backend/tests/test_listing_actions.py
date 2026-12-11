@@ -88,3 +88,27 @@ class TestListingActions:
 
         session.expire_all()
         assert session.get(JobListing, listing.id).match_score is not None
+
+    def test_score_is_stale_only_unless_forced(self, client, session: Session) -> None:
+        from app.services.jobsources.scoring import SCORE_VERSION
+
+        session.add(
+            UserProfile(email="a@b.c", resume_text="python kubernetes terraform")
+        )
+        listing = self._listing(session)
+        listing.description = "We need python and kubernetes experience."
+        session.add(listing)
+        session.commit()
+
+        first = client.post("/api/listings/score").json()
+        assert first["stale"] == 1
+
+        second = client.post("/api/listings/score").json()
+        assert second["stale"] == 0 and second["scored"] == 0
+
+        forced = client.post("/api/listings/score?force=true").json()
+        assert forced["stale"] == 1
+
+        session.expire_all()
+        row = session.get(JobListing, listing.id)
+        assert row.score_version == SCORE_VERSION

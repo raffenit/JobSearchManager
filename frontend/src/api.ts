@@ -133,7 +133,11 @@ export const api = {
       '/listings/poll',
       { method: 'POST' },
     ),
-  scoreListings: () => request<{ scored: number; total: number }>('/listings/score', { method: 'POST' }),
+  scoreListings: (force = false) =>
+    request<{ scored: number; total: number; stale?: number; method?: string }>(
+      `/listings/score${force ? '?force=true' : ''}`,
+      { method: 'POST' },
+    ),
   enrichListings: () => request<{ started: boolean }>('/listings/enrich', { method: 'POST' }),
   enrichStatus: () =>
     request<{ running: boolean; done: number; total: number; errors: number }>('/listings/enrich/status'),

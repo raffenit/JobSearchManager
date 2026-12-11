@@ -25,7 +25,7 @@ from app.services.jobsources.role import parse_role_keywords, role_match
 from app.services.jobsources.role_llm import llm_role_filter
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.salary import extract_salary
-from app.services.jobsources.scoring import corpus_df, match_score
+from app.services.jobsources.scoring import SCORE_VERSION, corpus_df, match_score
 
 log = logging.getLogger(__name__)
 
@@ -190,15 +190,30 @@ def _maybe_score(
         return
     score = None
     if resume_vec is not None:
-        from app.services.ai.embeddings import cosine
+        try:
+            import json
 
-        vec = _embed_or_none(core_text(listing.description))
-        if vec is not None:
+            from app.services.ai.embeddings import (
+                cosine,
+                embed_texts_cached,
+            )
+
+            core = core_text(listing.description)
+            vectors, refreshed, keys = embed_texts_cached(
+                [core], [listing.embedding_hash], [listing.embedding]
+            )
+            vec = vectors[0]
+            if 0 in refreshed:
+                listing.embedding = json.dumps(vec)
+                listing.embedding_hash = keys[0]
             score = round(100 * cosine(resume_vec, vec), 1)
+        except Exception:
+            score = None
     if score is None:
         score = match_score(listing.description, resume_text, df, n_docs)
     if score is not None:
         listing.match_score = score
+        listing.score_version = SCORE_VERSION
         session.add(listing)
 
 

@@ -92,3 +92,45 @@ class TestProviderParsing:
         assert parsed[0].embedding_model == "gemini-embedding-2"
         assert parsed[0].embedding_batch is True
         assert providers  # env chain still resolves
+
+
+class TestEmbedCached:
+    def test_unchanged_text_skips_api(self, monkeypatch) -> None:
+        calls = []
+
+        def fake_embed(texts):
+            calls.append(len(texts))
+            return [[1.0, 0.0] for _ in texts]
+
+        monkeypatch.setattr(emb, "embed_texts", fake_embed)
+        monkeypatch.setattr(emb, "_embedding_salt", lambda: "test-model")
+
+        texts = ["job description one", "job description two"]
+        vecs, refreshed, keys = emb.embed_texts_cached(texts, [None, None], [None, None])
+        assert refreshed == {0, 1}
+        assert calls == [2]
+
+        # Second pass with stored keys+vectors → zero API calls.
+        stored = [__import__("json").dumps(v) for v in vecs]
+        vecs2, refreshed2, _ = emb.embed_texts_cached(texts, keys, stored)
+        assert refreshed2 == set()
+        assert calls == [2]
+        assert vecs2 == vecs
+
+    def test_changed_text_reembeds_only_that_item(self, monkeypatch) -> None:
+        calls = []
+
+        def fake_embed(texts):
+            calls.append(list(texts))
+            return [[float(len(t)), 0.0] for t in texts]
+
+        monkeypatch.setattr(emb, "embed_texts", fake_embed)
+        monkeypatch.setattr(emb, "_embedding_salt", lambda: "m")
+
+        texts = ["same", "changed"]
+        vecs, refreshed, keys = emb.embed_texts_cached(texts, [None, None], [None, None])
+        stored = [__import__("json").dumps(v) for v in vecs]
+        texts[1] = "changed v2"
+        vecs2, refreshed2, keys2 = emb.embed_texts_cached(texts, keys, stored)
+        assert refreshed2 == {1}
+        assert calls[-1] == ["changed v2"]
