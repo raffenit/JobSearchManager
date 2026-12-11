@@ -47,3 +47,26 @@ def test_search_and_404(client: TestClient) -> None:
 
     assert client.get("/api/applications/9999").status_code == 404
     assert client.delete("/api/applications/9999").status_code == 404
+
+
+def test_application_kind_staffing(client) -> None:
+    """Staffing engagements are applications with kind='staffing' — same
+    linking spine, filterable separately from job applications."""
+    resp = client.post(
+        "/api/applications",
+        json={"company": "Actalent", "role": "Data Scientist", "kind": "staffing"},
+    )
+    assert resp.status_code == 201
+    app_id = resp.json()["id"]
+    assert resp.json()["kind"] == "staffing"
+
+    staffing = client.get("/api/applications?kind=staffing").json()
+    assert [a["id"] for a in staffing] == [app_id]
+    jobs = client.get("/api/applications?kind=job").json()
+    assert all(a["id"] != app_id for a in jobs)
+
+    # Default kind is job.
+    default = client.post(
+        "/api/applications", json={"company": "Acme", "role": "Engineer"}
+    )
+    assert default.json()["kind"] == "job"

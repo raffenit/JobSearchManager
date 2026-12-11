@@ -34,6 +34,14 @@ class JobSource(str, Enum):
     OTHER = "other"
 
 
+class ApplicationKind(str, Enum):
+    """Job application vs staffing-agency engagement — different pipeline
+    flow, same linking spine for threads."""
+
+    JOB = "job"
+    STAFFING = "staffing"
+
+
 class MailSource(str, Enum):
     GMAIL = "gmail"
     INDEED_ALERT = "indeed-alert"
@@ -60,6 +68,7 @@ class Application(SQLModel, table=True):
     role: str
     source: JobSource = JobSource.OTHER
     stage: ApplicationStage = Field(default=ApplicationStage.SAVED, index=True)
+    kind: ApplicationKind = Field(default=ApplicationKind.JOB, index=True)
     url: Optional[str] = None
     location: Optional[str] = None
     notes: Optional[str] = None
@@ -192,6 +201,7 @@ class ApplicationCreate(SQLModel):
     role: str
     source: JobSource = JobSource.OTHER
     stage: ApplicationStage = ApplicationStage.SAVED
+    kind: ApplicationKind = ApplicationKind.JOB
     url: Optional[str] = None
     location: Optional[str] = None
     notes: Optional[str] = None
@@ -202,6 +212,7 @@ class ApplicationUpdate(SQLModel):
     role: Optional[str] = None
     source: Optional[JobSource] = None
     stage: Optional[ApplicationStage] = None
+    kind: Optional[ApplicationKind] = None
     url: Optional[str] = None
     location: Optional[str] = None
     notes: Optional[str] = None

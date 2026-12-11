@@ -8,12 +8,13 @@ import { JobsView } from './views/JobsView'
 import { PipelineView } from './views/PipelineView'
 import { ProfileView } from './views/ProfileView'
 
-type Tab = 'dashboard' | 'profile' | 'pipeline' | 'jobs' | 'inbox'
+type Tab = 'dashboard' | 'profile' | 'pipeline' | 'staffing' | 'jobs' | 'inbox'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'profile', label: 'Profile' },
   { id: 'pipeline', label: 'Tracked' },
+  { id: 'staffing', label: 'Staffing' },
   { id: 'jobs', label: 'Discover' },
   { id: 'inbox', label: 'Email' },
 ]
@@ -99,6 +100,20 @@ export default function App() {
             onStageChange={pipeline.setStage}
             onDelete={pipeline.remove}
             onCreate={pipeline.create}
+            kind="job"
+          />
+        )}
+        {tab === 'staffing' && (
+          <PipelineView
+            applications={pipeline.applications}
+            loading={pipeline.loading}
+            error={pipeline.error}
+            onStageChange={pipeline.setStage}
+            onDelete={pipeline.remove}
+            onCreate={pipeline.create}
+            kind="staffing"
+            title="Staffing agencies"
+            addLabel="Add agency contact"
           />
         )}
         {tab === 'inbox' && <InboxView reviewSignal={reviewSignal} />}

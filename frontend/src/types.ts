@@ -8,6 +8,7 @@ export type ApplicationStage =
   | 'withdrawn'
 
 export type JobSource = 'indeed' | 'linkedin' | 'direct' | 'other'
+export type ApplicationKind = 'job' | 'staffing'
 export type MailSource = 'gmail' | 'indeed-alert' | 'linkedin-alert' | 'ats' | 'other'
 export type MessageDirection = 'inbound' | 'outbound'
 
@@ -17,6 +18,7 @@ export interface Application {
   role: string
   source: JobSource
   stage: ApplicationStage
+  kind: ApplicationKind
   url: string | null
   location: string | null
   notes: string | null

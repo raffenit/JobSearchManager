@@ -343,6 +343,7 @@ function ThreadRow({
             {applications.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.company} — {a.role}
+                {a.kind === 'staffing' ? ' · staffing' : ''}
               </option>
             ))}
           </select>

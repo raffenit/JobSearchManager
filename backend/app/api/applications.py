@@ -5,6 +5,7 @@ from app.db import get_session
 from app.models import (
     Application,
     ApplicationCreate,
+    ApplicationKind,
     ApplicationStage,
     ApplicationUpdate,
     utcnow,
@@ -16,12 +17,15 @@ router = APIRouter(prefix="/applications", tags=["applications"])
 @router.get("", response_model=list[Application])
 def list_applications(
     stage: ApplicationStage | None = None,
+    kind: ApplicationKind | None = None,
     q: str | None = None,
     session: Session = Depends(get_session),
 ) -> list[Application]:
     statement = select(Application).order_by(Application.updated_at.desc())
     if stage is not None:
         statement = statement.where(Application.stage == stage)
+    if kind is not None:
+        statement = statement.where(Application.kind == kind)
     if q:
         like = f"%{q}%"
         statement = statement.where(

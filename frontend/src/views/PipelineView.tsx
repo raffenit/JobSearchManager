@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ApplicationInput } from '../api'
-import type { Application, ApplicationStage } from '../types'
+import type { Application, ApplicationKind, ApplicationStage } from '../types'
 import { STAGE_LABELS, STAGE_ORDER, StageBadge } from '../components/badges'
 
 interface PipelineViewProps {
@@ -10,6 +10,11 @@ interface PipelineViewProps {
   onStageChange: (id: number, stage: ApplicationStage) => Promise<void>
   onDelete: (id: number) => Promise<void>
   onCreate: (input: ApplicationInput) => Promise<void>
+  /** Restrict the board to one pipeline kind (job applications vs staffing
+   * agency engagements). When set, new entries are created with this kind. */
+  kind?: ApplicationKind
+  title?: string
+  addLabel?: string
 }
 
 export function PipelineView({
@@ -19,7 +24,11 @@ export function PipelineView({
   onStageChange,
   onDelete,
   onCreate,
+  kind,
+  title = 'Tracked',
+  addLabel = 'Track application',
 }: PipelineViewProps) {
+  const visible = kind ? applications.filter((a) => a.kind === kind) : applications
   const [pendingId, setPendingId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
@@ -45,6 +54,7 @@ export function PipelineView({
         company: String(form.get('company') ?? ''),
         role: String(form.get('role') ?? ''),
         source: String(form.get('source') ?? 'other'),
+        kind: kind ?? (String(form.get('kind') ?? 'job') as ApplicationKind),
         url: String(form.get('url') ?? '') || null,
       })
       setShowForm(false)
@@ -60,12 +70,12 @@ export function PipelineView({
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Tracked</h2>
+        <h2 className="text-lg font-semibold">{title}</h2>
         <button
           onClick={() => setShowForm((v) => !v)}
           className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 focus-visible:outline-2 focus-visible:outline-sky-400"
         >
-          {showForm ? 'Cancel' : 'Track application'}
+          {showForm ? 'Cancel' : addLabel}
         </button>
       </div>
 
@@ -81,6 +91,12 @@ export function PipelineView({
             <option value="direct">Direct</option>
             <option value="other">Other</option>
           </select>
+          {!kind && (
+            <select name="kind" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="job">Job application</option>
+              <option value="staffing">Staffing agency</option>
+            </select>
+          )}
           <input name="url" placeholder="Posting URL" className="rounded-lg bg-neutral-900 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
           <button type="submit" className="col-span-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium hover:bg-sky-500 md:col-span-4">
             Add to pipeline
@@ -88,13 +104,17 @@ export function PipelineView({
         </form>
       )}
 
-      {applications.length === 0 && !showForm && (
-        <p className="text-neutral-400">No applications yet — track your first one above.</p>
+      {visible.length === 0 && !showForm && (
+        <p className="text-neutral-400">
+          {kind === 'staffing'
+            ? 'No agency engagements yet — add one above when a recruiter or staffing firm reaches out.'
+            : 'No applications yet — track your first one above.'}
+        </p>
       )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {STAGE_ORDER.map((stage) => {
-          const items = applications.filter((a) => a.stage === stage)
+          const items = visible.filter((a) => a.stage === stage)
           return (
             <section key={stage} className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-3">
               <header className="mb-3 flex items-center justify-between">

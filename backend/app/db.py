@@ -39,6 +39,9 @@ def _migrate_sqlite(engine) -> None:
             "mail_kind": "TEXT NOT NULL DEFAULT 'update'",
             "risk_flags": "TEXT",
         },
+        "application": {
+            "kind": "TEXT NOT NULL DEFAULT 'job'",
+        },
         "trackedorg": {
             "careers_url": "TEXT",
         },

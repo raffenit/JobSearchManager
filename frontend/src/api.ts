@@ -1,5 +1,6 @@
 import type {
   Application,
+  ApplicationKind,
   BlockedSender,
   ApplicationStage,
   JobListing,
@@ -33,6 +34,7 @@ export interface ApplicationInput {
   role: string
   source?: string
   stage?: ApplicationStage
+  kind?: ApplicationKind
   url?: string | null
   location?: string | null
   notes?: string | null

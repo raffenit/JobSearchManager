@@ -15,7 +15,10 @@ export function DashboardView({ applications, threads, loading, error }: Dashboa
   if (error) return <p className="p-6 text-red-400">{error}</p>
 
   const active = ACTIVE_STAGES.reduce(
-    (counts, stage) => ({ ...counts, [stage]: applications.filter((a) => a.stage === stage).length }),
+    (counts, stage) => ({
+      ...counts,
+      [stage]: applications.filter((a) => a.stage === stage && a.kind === 'job').length,
+    }),
     {} as Record<string, number>,
   )
   const unlinkedThreads = threads.filter((t) => t.application_id == null).length
