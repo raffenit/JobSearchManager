@@ -24,8 +24,15 @@ const TABS: { id: Tab; label: string }[] = [
 
 const REVIEW_POLL_MS = 60_000
 
+const TAB_IDS = new Set<string>(TABS.map((t) => t.id))
+
+function tabFromHash(): Tab {
+  const hash = window.location.hash.replace('#', '')
+  return TAB_IDS.has(hash) ? (hash as Tab) : 'dashboard'
+}
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>('dashboard')
+  const [tab, setTab] = useState<Tab>(tabFromHash)
   const [threads, setThreads] = useState<Thread[]>([])
   const [threadsError, setThreadsError] = useState<string | null>(null)
   const [pendingReview, setPendingReview] = useState(0)
@@ -39,6 +46,17 @@ export default function App() {
       .catch((err: unknown) =>
         setThreadsError(err instanceof Error ? err.message : 'Failed to load threads'),
       )
+  }, [])
+
+  // Keep the active tab in the URL hash so refresh/back-forward restore it.
+  useEffect(() => {
+    history.replaceState(null, '', `#${tab}`)
+  }, [tab])
+
+  useEffect(() => {
+    const onHashChange = () => setTab(tabFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
   // Unclassified-email badge on the Email tab — polls so new borderline
