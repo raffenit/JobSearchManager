@@ -133,6 +133,11 @@ export const api = {
       '/listings/poll',
       { method: 'POST' },
     ),
+  scoreListings: () => request<{ scored: number; total: number }>('/listings/score', { method: 'POST' }),
+  saveListing: (id: number) =>
+    request<Application>(`/listings/${id}/save`, { method: 'POST' }),
+  dismissListing: (id: number) =>
+    request<JobListing>(`/listings/${id}/dismiss`, { method: 'POST' }),
 
   getProfile: () => request<UserProfile | null>('/profile'),
   saveProfile: (input: Partial<Omit<UserProfile, 'id' | 'updated_at'>>) =>

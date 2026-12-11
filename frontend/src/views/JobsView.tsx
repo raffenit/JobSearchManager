@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { JobListing } from '../types'
+import type { JobListing, ListingStatus } from '../types'
 import { SourceBadge } from '../components/badges'
+
+const STATUS_FILTERS: { id: ListingStatus | 'all'; label: string }[] = [
+  { id: 'new', label: 'New' },
+  { id: 'saved', label: 'Saved' },
+  { id: 'dismissed', label: 'Dismissed' },
+  { id: 'all', label: 'All' },
+]
 
 function timeAgo(iso: string): string {
   const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
@@ -10,16 +17,26 @@ function timeAgo(iso: string): string {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
+function scoreStyle(score: number | null): string {
+  if (score == null) return 'bg-neutral-800 text-neutral-400'
+  if (score >= 25) return 'bg-emerald-950 text-emerald-300'
+  if (score >= 12) return 'bg-amber-950 text-amber-300'
+  return 'bg-neutral-800 text-neutral-400'
+}
+
 export function JobsView() {
   const [listings, setListings] = useState<JobListing[]>([])
+  const [status, setStatus] = useState<ListingStatus | 'all'>('new')
   const [loading, setLoading] = useState(true)
   const [polling, setPolling] = useState(false)
+  const [scoring, setScoring] = useState(false)
+  const [pendingId, setPendingId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    setListings(await api.listListings())
-  }, [])
+    setListings(await api.listListings(status === 'all' ? {} : { status }))
+  }, [status])
 
   useEffect(() => {
     let cancelled = false
@@ -54,17 +71,76 @@ export function JobsView() {
     }
   }
 
+  const rescore = async () => {
+    setScoring(true)
+    setError(null)
+    try {
+      const result = await api.scoreListings()
+      setNotice(`Scored ${result.scored} of ${result.total} listings`)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Scoring failed')
+    } finally {
+      setScoring(false)
+    }
+  }
+
+  const act = async (id: number, action: 'save' | 'dismiss') => {
+    setPendingId(id)
+    setError(null)
+    setNotice(null)
+    try {
+      if (action === 'save') {
+        await api.saveListing(id)
+        setNotice('Saved to Tracked pipeline')
+      } else {
+        await api.dismissListing(id)
+        setNotice('Dismissed')
+      }
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `${action} failed`)
+    } finally {
+      setPendingId(null)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Discover</h2>
-        <button
-          onClick={() => void poll()}
-          disabled={polling}
-          className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 disabled:opacity-50"
-        >
-          {polling ? 'Polling…' : 'Poll career sites'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void rescore()}
+            disabled={scoring}
+            className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {scoring ? 'Scoring…' : 'Rescore'}
+          </button>
+          <button
+            onClick={() => void poll()}
+            disabled={polling}
+            className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 disabled:opacity-50"
+          >
+            {polling ? 'Polling…' : 'Poll career sites'}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex gap-1">
+        {STATUS_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            onClick={() => setStatus(f.id)}
+            className={`rounded-full px-3 py-1 text-xs font-medium ${
+              status === f.id
+                ? 'bg-sky-600 text-white'
+                : 'bg-neutral-800 text-neutral-400 hover:bg-neutral-700'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {notice && <p className="text-sm text-emerald-400">{notice}</p>}
@@ -72,27 +148,51 @@ export function JobsView() {
       {loading && <p className="text-neutral-400">Loading listings…</p>}
       {!loading && !error && listings.length === 0 && (
         <div className="rounded-xl border border-dashed border-neutral-800 p-8 text-center text-neutral-400">
-          <p>No listings yet.</p>
+          <p>No {status === 'all' ? '' : `${status} `}listings{status === 'new' ? ' — check back after the next poll' : ''}.</p>
           <p className="mt-1 text-xs">
-            Add a careers URL to a tracked org in the Inbox, then hit “Poll career sites”.
+            Add a careers URL to a tracked org in Profile, then hit “Poll career sites”.
           </p>
         </div>
       )}
 
       <ul className="flex flex-col gap-2">
         {listings.map((listing) => (
-          <ListingRow key={listing.id} listing={listing} />
+          <ListingRow
+            key={listing.id}
+            listing={listing}
+            pending={pendingId === listing.id}
+            onSave={() => void act(listing.id, 'save')}
+            onDismiss={() => void act(listing.id, 'dismiss')}
+          />
         ))}
       </ul>
     </div>
   )
 }
 
-function ListingRow({ listing }: { listing: JobListing }) {
+function ListingRow({
+  listing,
+  pending,
+  onSave,
+  onDismiss,
+}: {
+  listing: JobListing
+  pending: boolean
+  onSave: () => void
+  onDismiss: () => void
+}) {
   return (
     <li className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
       <div className="flex items-center gap-2">
         <SourceBadge source={listing.source} />
+        {listing.match_score != null && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${scoreStyle(listing.match_score)}`}
+            title="Keyword coverage of this posting by your resume"
+          >
+            {listing.match_score}% match
+          </span>
+        )}
         <span className="text-xs text-neutral-500">{listing.company}</span>
         <span className="ml-auto text-xs text-neutral-500">seen {timeAgo(listing.last_seen_at)}</span>
       </div>
@@ -108,6 +208,36 @@ function ListingRow({ listing }: { listing: JobListing }) {
         {listing.location ?? 'Location not listed'}
         {listing.status !== 'new' ? ` — ${listing.status}` : ''}
       </p>
+
+      {listing.description && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs text-neutral-500 hover:text-neutral-300">
+            job description
+          </summary>
+          <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-neutral-950 p-3 text-xs leading-relaxed text-neutral-300">
+            {listing.description}
+          </p>
+        </details>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          onClick={onSave}
+          disabled={pending || listing.status === 'saved'}
+          className="rounded-lg bg-emerald-700 px-3 py-1 text-xs font-medium hover:bg-emerald-600 disabled:opacity-50"
+        >
+          {listing.status === 'saved' ? 'In pipeline ✓' : 'Save to pipeline'}
+        </button>
+        {listing.status !== 'dismissed' && (
+          <button
+            onClick={onDismiss}
+            disabled={pending}
+            className="rounded-lg px-3 py-1 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-red-400 disabled:opacity-50"
+          >
+            Dismiss
+          </button>
+        )}
+      </div>
     </li>
   )
 }
