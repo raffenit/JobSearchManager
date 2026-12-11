@@ -132,6 +132,20 @@ export interface ResumeInfo {
   text: string | null
 }
 
+export interface LLMProviderSetting {
+  name: string
+  base_url: string
+  model: string
+  /** Masked display value; submit it back unchanged to keep the stored key. */
+  api_key: string
+  key_set: boolean
+}
+
+export interface LLMSettings {
+  source: 'custom' | 'env'
+  providers: LLMProviderSetting[]
+}
+
 export interface JobListing {
   id: number
   source: string

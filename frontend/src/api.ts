@@ -5,6 +5,7 @@ import type {
   ApplicationStage,
   JobListing,
   JunkReason,
+  LLMSettings,
   ListingStatus,
   MailSource,
   Message,
@@ -146,4 +147,7 @@ export const api = {
     return response.json() as Promise<UserProfile>
   },
   getResume: () => request<ResumeInfo>('/profile/resume'),
+  getLlmSettings: () => request<LLMSettings>('/profile/llm'),
+  saveLlmSettings: (providers: { name: string; base_url: string; api_key: string; model: string }[]) =>
+    request<LLMSettings>('/profile/llm', { method: 'PUT', body: JSON.stringify({ providers }) }),
 }

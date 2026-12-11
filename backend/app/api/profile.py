@@ -9,6 +9,9 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import (
+    LLMProviderEntry,
+    LLMSettingsRead,
+    LLMSettingsUpdate,
     ProfileRead,
     ProfileUpdate,
     ResumeRead,
@@ -109,3 +112,89 @@ def get_resume(session: Session = Depends(get_session)) -> ResumeRead:
         uploaded_at=profile.resume_uploaded_at,
         text=profile.resume_text,
     )
+
+
+def _mask_key(key: str) -> str:
+    if not key:
+        return ""
+    return f"{key[:6]}…{key[-4:]}" if len(key) > 14 else "•••"
+
+
+def _public_provider(p: dict) -> dict:
+    key = str(p.get("api_key") or "")
+    return {
+        "name": p.get("name", ""),
+        "base_url": p.get("base_url", ""),
+        "model": p.get("model", ""),
+        "api_key": _mask_key(key),
+        "key_set": bool(key),
+    }
+
+
+def _llm_settings(session: Session) -> LLMSettingsRead:
+    profile = session.exec(select(UserProfile).order_by(UserProfile.id)).first()
+    custom = (profile.llm_providers if profile else None) or []
+    if custom:
+        return LLMSettingsRead(
+            source="custom", providers=[_public_provider(p) for p in custom]
+        )
+    from app.services.ai import llm_providers
+
+    return LLMSettingsRead(
+        source="env", providers=[_public_provider(vars(p)) for p in llm_providers()]
+    )
+
+
+@router.get("/llm", response_model=LLMSettingsRead)
+def get_llm_settings(session: Session = Depends(get_session)) -> LLMSettingsRead:
+    return _llm_settings(session)
+
+
+@router.put("/llm", response_model=LLMSettingsRead)
+def save_llm_settings(
+    payload: LLMSettingsUpdate, session: Session = Depends(get_session)
+) -> LLMSettingsRead:
+    for entry in payload.providers:
+        if not entry.name.strip() or not entry.base_url.strip() or not entry.model.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="each provider needs name, base_url, and model",
+            )
+
+    profile = session.exec(select(UserProfile).order_by(UserProfile.id)).first()
+    if profile is None:
+        profile = UserProfile(email=tokens.account_email() or "local")
+        session.add(profile)
+
+    # Inherit keys when the client echoes back the masked value or leaves
+    # the field empty: stored custom key first, then same-named env
+    # provider (covers the first save of an env-sourced chain).
+    from app.services.ai.client import _providers_from_env
+
+    stored = {
+        str(p.get("name")): str(p.get("api_key") or "")
+        for p in (profile.llm_providers or [])
+        if isinstance(p, dict)
+    }
+    env_keys = {p.name: p.api_key for p in _providers_from_env()}
+    providers = []
+    for entry in payload.providers:
+        key = entry.api_key.strip()
+        stored_key = stored.get(entry.name.strip(), "")
+        if not key or (stored_key and key == _mask_key(stored_key)):
+            key = stored_key or env_keys.get(entry.name.strip(), "")
+        providers.append(
+            {
+                "name": entry.name.strip(),
+                "base_url": entry.base_url.strip().rstrip("/"),
+                "api_key": key,
+                "model": entry.model.strip(),
+            }
+        )
+
+    # Empty list = clear override, fall back to env config.
+    profile.llm_providers = providers or None
+    profile.updated_at = utcnow()
+    session.add(profile)
+    session.commit()
+    return _llm_settings(session)

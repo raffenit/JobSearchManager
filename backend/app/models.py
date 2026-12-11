@@ -207,6 +207,11 @@ class UserProfile(SQLModel, table=True):
     resume_filename: Optional[str] = None
     resume_text: Optional[str] = None
     resume_uploaded_at: Optional[datetime] = None
+    # UI-managed LLM provider chain (overrides LLM_PROVIDERS env when set).
+    # Stored as JSON list of {name, base_url, api_key, model}.
+    llm_providers: Optional[list] = Field(
+        default=None, sa_column=Column(JSON)
+    )
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -355,6 +360,23 @@ class ResumeRead(SQLModel):
     filename: Optional[str]
     uploaded_at: Optional[datetime]
     text: Optional[str]
+
+
+class LLMProviderEntry(SQLModel):
+    name: str
+    base_url: str
+    api_key: str = ""
+    model: str
+
+
+class LLMSettingsUpdate(SQLModel):
+    # Empty list clears the override → fall back to env config.
+    providers: list[LLMProviderEntry] = []
+
+
+class LLMSettingsRead(SQLModel):
+    source: str  # "custom" (DB) | "env"
+    providers: list[dict]
 
 
 class TrackedOrgRead(SQLModel):

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { BlockedSenders } from '../components/BlockedSenders'
+import { LlmProviders } from '../components/LlmProviders'
 import type { GmailStatus } from '../components/GmailBar'
 
 function timeAgo(iso: string): string {
@@ -45,6 +46,8 @@ export function SettingsView() {
           or reconnect Gmail.
         </p>
       </div>
+
+      <LlmProviders />
 
       <BlockedSenders />
     </div>

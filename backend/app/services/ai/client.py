@@ -55,29 +55,36 @@ class LLMProvider:
         return f"{self.base_url.rstrip('/')}/chat/completions"
 
 
+def _parse_provider_entries(entries: Any) -> list[LLMProvider]:
+    providers: list[LLMProvider] = []
+    if not isinstance(entries, list):
+        return providers
+    for i, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        base_url = str(entry.get("base_url") or "").strip()
+        model = str(entry.get("model") or "").strip()
+        if not base_url or not model:
+            continue
+        providers.append(
+            LLMProvider(
+                name=str(entry.get("name") or f"provider-{i}"),
+                base_url=base_url,
+                api_key=str(entry.get("api_key") or ""),
+                model=model,
+            )
+        )
+    return providers
+
+
 def _providers_from_env() -> list[LLMProvider]:
     raw = os.environ.get("LLM_PROVIDERS", "").strip()
-    providers: list[LLMProvider] = []
     if raw:
         try:
             entries = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise LLMNotConfigured(f"LLM_PROVIDERS is not valid JSON: {exc}") from exc
-        for i, entry in enumerate(entries):
-            if not isinstance(entry, dict):
-                continue
-            base_url = str(entry.get("base_url") or "").strip()
-            model = str(entry.get("model") or "").strip()
-            if not base_url or not model:
-                continue
-            providers.append(
-                LLMProvider(
-                    name=str(entry.get("name") or f"provider-{i}"),
-                    base_url=base_url,
-                    api_key=str(entry.get("api_key") or ""),
-                    model=model,
-                )
-            )
+        providers = _parse_provider_entries(entries)
         if providers:
             return providers
     # Single-provider shorthand.
@@ -95,9 +102,27 @@ def _providers_from_env() -> list[LLMProvider]:
     return []
 
 
+def _providers_from_db() -> list[LLMProvider]:
+    """UI-managed provider chain stored on UserProfile. DB wins over env."""
+    try:
+        from sqlmodel import Session, select
+
+        from app.db import engine
+        from app.models import UserProfile
+
+        with Session(engine) as session:
+            profile = session.exec(select(UserProfile)).first()
+        if profile is None or not profile.llm_providers:
+            return []
+        return _parse_provider_entries(profile.llm_providers)
+    except Exception:
+        # DB unavailable or table missing (e.g. early startup) — env fallback.
+        return []
+
+
 def llm_providers() -> list[LLMProvider]:
-    """Configured providers in failover order (re-read per call — cheap)."""
-    return _providers_from_env()
+    """Configured providers in failover order: UI settings, then env."""
+    return _providers_from_db() or _providers_from_env()
 
 
 def llm_available() -> bool:
