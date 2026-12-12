@@ -272,6 +272,56 @@ class TestAdpAdapter:
         with pytest.raises(RuntimeError, match="myJobsToken"):
             ADP.fetch("https://myjobs.adp.com/ecsfederal", client=client)
 
+    @pytest.mark.parametrize(
+        ("description", "expected"),
+        [
+            (
+                "<p>Acme seeks an Analyst to work in a hybrid capacity "
+                "(1-2 days per week onsite) for the client.</p>",
+                "Fairfax, Virginia, United States (Hybrid)",
+            ),
+            (
+                "<p>Acme is seeking a Developer to work in our "
+                "Washington, DC office / remote.</p>",
+                "Fairfax, Virginia, United States (Remote)",
+            ),
+            ("<p>Acme seeks a Developer for our Arlington office.</p>",
+             "Fairfax, Virginia, United States"),
+            # Boilerplate must not flip the badge.
+            ("<p>Join a team that values remote and on-site collaboration. "
+             "This role is based in our Fairfax office.</p>",
+             "Fairfax, Virginia, United States"),
+        ],
+    )
+    def test_work_mode_from_description(
+        self, description: str, expected: str
+    ) -> None:
+        client = self._client(
+            [
+                {
+                    "reqId": "5001",
+                    "jobTitle": "Engineer",
+                    "jobDescription": description,
+                    "requisitionLocations": [
+                        {
+                            "primaryIndicator": True,
+                            "address": {
+                                "cityName": "Fairfax",
+                                "countrySubdivisionLevel1": {
+                                    "longName": "Virginia"
+                                },
+                                "country": {"longName": "United States"},
+                            },
+                        }
+                    ],
+                }
+            ]
+        )
+        postings = ADP.fetch(
+            "https://myjobs.adp.com/ecsfederal/cx/job-listing", client=client
+        )
+        assert postings[0].location == expected
+
     def test_match_rejects_non_site_paths(self) -> None:
         assert ADP.match("https://myjobs.adp.com/public/staffing/v1/x") is False
         assert ADP.match("https://example.com/ecsfederal/cx/job-listing") is False

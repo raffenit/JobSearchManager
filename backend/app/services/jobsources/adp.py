@@ -7,6 +7,7 @@ then pages jobs through the OData-style
 """
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -103,11 +104,15 @@ class AdpAdapter:
             return None
         title = job.get("publishedJobTitle") or job.get("jobTitle") or "(untitled)"
         description = self._description_text(job)
+        location = _location(job.get("requisitionLocations"))
+        mode = _work_mode(description)
+        if location and mode:
+            location = f"{location} ({mode})"
         return JobPosting(
             external_id=str(req_id),
             title=title,
             url=f"https://myjobs.adp.com/{site}/cx/job-details?reqId={req_id}",
-            location=_location(job.get("requisitionLocations")),
+            location=location,
             description=description or None,
             posted_at=_parse_dt(job.get("postingDate")),
         )
@@ -119,6 +124,36 @@ class AdpAdapter:
             html_to_text(job.get("jobQualifications")),
         ]
         return "\n\n".join(p for p in parts if p)
+
+
+# ADP exposes no per-job work-mode field, but the opening paragraph states
+# it ("...to work in a hybrid capacity...", "...office / remote"). Scan only
+# the intro and require modality-adjacent phrasing so boilerplate like
+# "remote and on-site collaboration" doesn't false-positive.
+_INTRO_LEN = 800
+_HYBRID_RE = re.compile(
+    r"\bhybrid\b[^.]{0,60}\b(capacity|position|role|work|schedule|model|"
+    r"arrangement|onsite|on-site|office|days?)\b|"
+    r"\b(capacity|position|role|schedule|model|arrangement)\b[^.]{0,60}"
+    r"\bhybrid\b|"
+    r"\bhybrid\s*/\s*remote\b|\bremote\s*/\s*hybrid\b|\(hybrid\)",
+    re.I,
+)
+_REMOTE_RE = re.compile(
+    r"\(remote\)|\bfully remote\b|\b100%\s*remote\b|\bremote\s+position\b|"
+    r"\bwork\s+remotely\b|\boffice\s*/\s*remote\b|\bremote-first\b",
+    re.I,
+)
+
+
+def _work_mode(description: str) -> str | None:
+    """'Hybrid'/'Remote' when the description intro states the work mode."""
+    intro = description[:_INTRO_LEN]
+    if _HYBRID_RE.search(intro):
+        return "Hybrid"
+    if _REMOTE_RE.search(intro):
+        return "Remote"
+    return None
 
 
 def _location(locs: Any) -> str | None:
