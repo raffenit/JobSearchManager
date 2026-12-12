@@ -46,6 +46,15 @@ class TestLocationOk:
         assert not location_ok("Remote - Arizona", _geo())
         assert not location_ok("Remote - California", _geo())
 
+    def test_remote_any_state_when_no_states_targeted(self) -> None:
+        # A target with no state restriction ("Remote - US" or empty) lets
+        # state-named remote jobs through — full remote is fine anywhere.
+        geo = parse_target_locations("Remote - US")
+        assert location_ok("Remote - California", geo)
+        assert location_ok("Remote - Arizona", geo)
+        # But non-US remote is still rejected.
+        assert not location_ok("Remote - Ontario, Canada", geo)
+
     def test_word_colliding_codes_not_states(self) -> None:
         # "or"/"in"/"me" inside ordinary text must not read as Oregon/etc.
         assert location_ok("Remote (Canada or US)", _geo())

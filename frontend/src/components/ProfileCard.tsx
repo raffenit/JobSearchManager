@@ -1,62 +1,180 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { CheckGroup, Section, SelectInput, TextField } from './profile-fields'
 
 interface ProfileForm {
   target_locations: string
   role_domains: string
-  company_size_pref: string
-  employment_types: string
   notes: string
   full_name: string
   phone: string
   linkedin_url: string
   portfolio_url: string
-  salary_expectation: string
-  work_authorization: string
 }
 
 const EMPTY: ProfileForm = {
   target_locations: '',
   role_domains: '',
-  company_size_pref: '',
-  employment_types: '',
   notes: '',
   full_name: '',
   phone: '',
   linkedin_url: '',
   portfolio_url: '',
-  salary_expectation: '',
-  work_authorization: '',
+}
+
+// ── Structured targeting options ──────────────────────────────────────────
+// Presets emit parser-compatible fragments; the custom text field carries
+// anything the presets don't cover, so nothing is lost on save.
+
+interface Preset {
+  key: string
+  label: string
+  /** Text appended to the stored profile value when checked. */
+  text: string
+  /** True when the custom text already covers this preset (dedupe on save). */
+  match: RegExp
+}
+
+const LOCATION_PRESETS: Preset[] = [
+  { key: 'remote-us', label: 'Remote — US nationwide', text: 'Remote - US', match: /\bremote\b/i },
+  { key: 'remote-tx', label: 'Remote — Texas only', text: 'Remote - Texas', match: /\btexas\b|\btx\b/i },
+  { key: 'dfw', label: 'DFW metro (Dallas–Fort Worth)', text: 'DFW metro', match: /\bdfw\b|dallas|fort worth/i },
+  { key: 'houston', label: 'Houston', text: 'Houston', match: /houston/i },
+  { key: 'austin', label: 'Austin', text: 'Austin', match: /austin/i },
+  { key: 'san-antonio', label: 'San Antonio', text: 'San Antonio', match: /san antonio/i },
+]
+
+const ROLE_PRESETS: Preset[] = [
+  { key: 'data-science', label: 'Data science / scientist', text: 'data science, data scientist', match: /data scien/i },
+  { key: 'data-eng', label: 'Data engineer', text: 'data engineer', match: /data engineer/i },
+  { key: 'ml-eng', label: 'ML / AI engineer', text: 'machine learning, ml engineer, ai engineer', match: /machine learning|\bml\b|\bai\b/i },
+  { key: 'bioinf', label: 'Bioinformatics / comp bio', text: 'bioinformatics, computational biology', match: /bioinformatic|computational biolog/i },
+  { key: 'genomics', label: 'Genomics', text: 'genomics', match: /genom/i },
+  { key: 'med-device', label: 'Medical device', text: 'medical device', match: /medical device/i },
+  { key: 'med-imaging', label: 'Medical imaging', text: 'medical imaging, image analysis', match: /medical imaging|image analysis/i },
+  { key: 'med-informatics', label: 'Medical informatics', text: 'medical informatics', match: /medical informatic/i },
+  { key: 'health-data', label: 'Healthcare data', text: 'healthcare data, health data', match: /health ?care data|health data/i },
+  { key: 'clin-research', label: 'Clinical research', text: 'clinical research, clinical trial, cra', match: /clinical research|clinical trial|\bcra\b/i },
+  { key: 'clin-data', label: 'Clinical data', text: 'clinical data', match: /clinical data/i },
+  { key: 'lab-director', label: 'Lab director', text: 'lab director, laboratory director', match: /lab(?:oratory)? director/i },
+  { key: 'lab-systems', label: 'Lab systems', text: 'lab systems, laboratory systems', match: /lab(?:oratory)? systems/i },
+  { key: 'diag-products', label: 'Diagnostic products', text: 'diagnostic products', match: /diagnostic products/i },
+  { key: 'pm', label: 'Project / program manager', text: 'project manager, program manager', match: /project manager|program manager/i },
+  { key: 'prod-mgr', label: 'Product manager', text: 'product manager', match: /product manager/i },
+  { key: 'swe', label: 'Software engineer', text: 'software engineer', match: /software engineer/i },
+  { key: 'scientist', label: 'Scientist (general)', text: 'scientist', match: /scientist/i },
+]
+
+const EMPLOYMENT_TYPES = [
+  'Full-time',
+  'Part-time',
+  'Contract',
+  'Contract-to-hire',
+  'Internship',
+  'Temporary',
+] as const
+
+const COMPANY_SIZES = [
+  'No preference',
+  'Startup (<50)',
+  'Small (50–200)',
+  'Medium (200–1,000)',
+  'Large (1,000–10,000)',
+  'Enterprise (10,000+)',
+] as const
+
+const WORK_AUTH = [
+  'No preference',
+  'US citizen',
+  'Permanent resident',
+  'Requires visa sponsorship',
+  'Other',
+] as const
+
+const SALARY_PRESETS = [
+  'No preference',
+  '$80k+',
+  '$100k+',
+  '$120k+',
+  '$150k+',
+  '$200k+',
+  'Custom…',
+] as const
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+function presetKeys(presets: Preset[], stored: string | null | undefined): Set<string> {
+  const text = stored ?? ''
+  return new Set(presets.filter((p) => p.match.test(text)).map((p) => p.key))
+}
+
+/** Selected presets not already covered by the custom text, as fragments. */
+function presetAdditions(presets: Preset[], selected: Set<string>, custom: string): string[] {
+  return presets
+    .filter((p) => selected.has(p.key) && !p.match.test(custom))
+    .map((p) => p.text)
 }
 
 export function ProfileCard() {
   const [form, setForm] = useState<ProfileForm>(EMPTY)
+  const [employmentTypes, setEmploymentTypes] = useState<Set<string>>(new Set())
+  const [employmentExtra, setEmploymentExtra] = useState('')
+  const [companySize, setCompanySize] = useState<string>('No preference')
+  const [workAuth, setWorkAuth] = useState<string>('No preference')
+  const [salaryPreset, setSalaryPreset] = useState<string>('No preference')
+  const [salaryCustom, setSalaryCustom] = useState('')
+  const [locPresets, setLocPresets] = useState<Set<string>>(new Set())
+  const [rolePresets, setRolePresets] = useState<Set<string>>(new Set())
   const [email, setEmail] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const set = (key: keyof ProfileForm) => (v: string) =>
+    setForm((f) => ({ ...f, [key]: v }))
+
   useEffect(() => {
     api
       .getProfile()
       .then((profile) => {
-        if (profile) {
-          setEmail(profile.email)
-          setForm({
-            target_locations: profile.target_locations ?? '',
-            role_domains: profile.role_domains ?? '',
-            company_size_pref: profile.company_size_pref ?? '',
-            employment_types: profile.employment_types ?? '',
-            notes: profile.notes ?? '',
-            full_name: profile.full_name ?? '',
-            phone: profile.phone ?? '',
-            linkedin_url: profile.linkedin_url ?? '',
-            portfolio_url: profile.portfolio_url ?? '',
-            salary_expectation: profile.salary_expectation ?? '',
-            work_authorization: profile.work_authorization ?? '',
-          })
+        if (!profile) return
+        setEmail(profile.email)
+        setForm({
+          target_locations: profile.target_locations ?? '',
+          role_domains: profile.role_domains ?? '',
+          notes: profile.notes ?? '',
+          full_name: profile.full_name ?? '',
+          phone: profile.phone ?? '',
+          linkedin_url: profile.linkedin_url ?? '',
+          portfolio_url: profile.portfolio_url ?? '',
+        })
+        // Employment types: canonical options → checkboxes; anything else
+        // is preserved in the "other" text field.
+        const storedTypes = (profile.employment_types ?? '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+        const matched = new Set(
+          EMPLOYMENT_TYPES.filter((o) =>
+            storedTypes.some((t) => norm(t).includes(norm(o)) || norm(o).includes(norm(t))),
+          ),
+        )
+        setEmploymentTypes(new Set(matched))
+        setEmploymentExtra(
+          storedTypes.filter((t) => !EMPLOYMENT_TYPES.some((o) => norm(t).includes(norm(o)) || norm(o).includes(norm(t)))).join(', '),
+        )
+        setCompanySize(profile.company_size_pref || 'No preference')
+        setWorkAuth(profile.work_authorization || 'No preference')
+        const sal = profile.salary_expectation ?? ''
+        if ((SALARY_PRESETS as readonly string[]).includes(sal)) {
+          setSalaryPreset(sal)
+        } else if (sal) {
+          setSalaryPreset('Custom…')
+          setSalaryCustom(sal)
         }
+        setLocPresets(presetKeys(LOCATION_PRESETS, profile.target_locations))
+        setRolePresets(presetKeys(ROLE_PRESETS, profile.role_domains))
       })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : 'Failed to load profile'),
@@ -64,23 +182,47 @@ export function ProfileCard() {
       .finally(() => setLoaded(true))
   }, [])
 
+  const toggle = (set: Set<string>, setter: (s: Set<string>) => void) => (opt: string) => {
+    const next = new Set(set)
+    if (next.has(opt)) next.delete(opt)
+    else next.add(opt)
+    setter(next)
+  }
+
   const save = async () => {
     setSaving(true)
     setError(null)
     setNotice(null)
     try {
+      const employment = [
+        ...EMPLOYMENT_TYPES.filter((o) => employmentTypes.has(o)),
+        ...employmentExtra.split(',').map((t) => t.trim()).filter(Boolean),
+      ]
+      const locations = [
+        ...presetAdditions(LOCATION_PRESETS, locPresets, form.target_locations),
+        form.target_locations,
+      ]
+        .filter(Boolean)
+        .join('; ')
+      const roles = [
+        ...presetAdditions(ROLE_PRESETS, rolePresets, form.role_domains),
+        form.role_domains,
+      ]
+        .filter(Boolean)
+        .join(', ')
       const profile = await api.saveProfile({
-        target_locations: form.target_locations || null,
-        role_domains: form.role_domains || null,
-        company_size_pref: form.company_size_pref || null,
-        employment_types: form.employment_types || null,
+        target_locations: locations || null,
+        role_domains: roles || null,
+        company_size_pref: companySize === 'No preference' ? null : companySize,
+        employment_types: employment.length ? employment.join(', ') : null,
         notes: form.notes || null,
         full_name: form.full_name || null,
         phone: form.phone || null,
         linkedin_url: form.linkedin_url || null,
         portfolio_url: form.portfolio_url || null,
-        salary_expectation: form.salary_expectation || null,
-        work_authorization: form.work_authorization || null,
+        salary_expectation:
+          salaryPreset === 'Custom…' ? salaryCustom || null : salaryPreset === 'No preference' ? null : salaryPreset,
+        work_authorization: workAuth === 'No preference' ? null : workAuth,
       })
       setEmail(profile.email)
       setNotice('Profile saved')
@@ -90,33 +232,6 @@ export function ProfileCard() {
       setSaving(false)
     }
   }
-
-  const field = (
-    key: keyof ProfileForm,
-    label: string,
-    placeholder: string,
-    multiline = false,
-  ) => (
-    <label className="flex flex-col gap-1 text-xs text-neutral-400">
-      {label}
-      {multiline ? (
-        <textarea
-          value={form[key]}
-          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-          placeholder={placeholder}
-          rows={3}
-          className="rounded-md bg-neutral-900 px-2 py-1 text-sm text-neutral-200 outline-none focus:ring-1 focus:ring-sky-500"
-        />
-      ) : (
-        <input
-          value={form[key]}
-          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-          placeholder={placeholder}
-          className="rounded-md bg-neutral-900 px-2 py-1 text-sm text-neutral-200 outline-none focus:ring-1 focus:ring-sky-500"
-        />
-      )}
-    </label>
-  )
 
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
@@ -128,44 +243,113 @@ export function ProfileCard() {
         <p className="mt-3 text-xs text-neutral-500">Loading…</p>
       ) : (
         <div className="mt-4 flex flex-col gap-5">
-          <section>
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Contact
-            </h4>
-            <div className="mt-2 grid gap-3 md:grid-cols-3">
-              {field('full_name', 'Full name', 'as it should appear on applications')}
-              {field('phone', 'Phone', 'optional')}
-              {field('salary_expectation', 'Salary expectation', 'e.g. $120k+, contract rate')}
+          <Section title="Contact">
+            <div className="grid gap-3 md:grid-cols-3">
+              <TextField label="Full name" value={form.full_name} onChange={set('full_name')} placeholder="as it should appear on applications" />
+              <TextField label="Phone" value={form.phone} onChange={set('phone')} placeholder="optional" />
+              <SelectInput label="Work authorization" value={workAuth} onChange={setWorkAuth} options={workAuthOptions(workAuth)} />
             </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-3">
-              {field('linkedin_url', 'LinkedIn URL', 'https://linkedin.com/in/…')}
-              {field('portfolio_url', 'Portfolio / linktree', 'optional')}
-              {field('work_authorization', 'Work authorization', 'e.g. US citizen, no sponsorship needed')}
+            <div className="grid gap-3 md:grid-cols-3">
+              <TextField label="LinkedIn URL" value={form.linkedin_url} onChange={set('linkedin_url')} placeholder="https://linkedin.com/in/…" />
+              <TextField label="Portfolio / linktree" value={form.portfolio_url} onChange={set('portfolio_url')} placeholder="optional" />
             </div>
-          </section>
+          </Section>
 
-          <section className="border-t border-neutral-800 pt-4">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Targeting
-            </h4>
-            <div className="mt-2 grid gap-3 md:grid-cols-2">
-              {field('target_locations', 'Target locations', 'e.g. DFW / North Texas')}
-              {field('role_domains', 'Role domains', 'e.g. medical device, med informatics, image analysis')}
+          <Section title="Targeting">
+            <div className="grid gap-3 md:grid-cols-3">
+              <SelectInput label="Company size" value={companySize} onChange={setCompanySize} options={companySizeOptions(companySize)} />
+              <SelectInput
+                label="Salary floor"
+                value={salaryPreset}
+                onChange={(v) => {
+                  setSalaryPreset(v)
+                  if (v !== 'Custom…') setSalaryCustom('')
+                }}
+                options={[...SALARY_PRESETS]}
+              />
+              {salaryPreset === 'Custom…' && (
+                <TextField
+                  label="Custom salary"
+                  value={salaryCustom}
+                  onChange={setSalaryCustom}
+                  placeholder="e.g. $140k+, $85/hr contract"
+                />
+              )}
             </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              {field('company_size_pref', 'Company size', 'e.g. small to medium')}
-              {field('employment_types', 'Employment types', 'e.g. contract, contract-to-hire, part-time, full-time')}
+            <CheckGroup
+              legend="Employment types"
+              options={EMPLOYMENT_TYPES}
+              selected={employmentTypes}
+              onToggle={toggle(employmentTypes, setEmploymentTypes)}
+            />
+            <TextField
+              label="Other employment types"
+              value={employmentExtra}
+              onChange={setEmploymentExtra}
+              placeholder="comma-separated, e.g. seasonal"
+            />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Locations
+              </p>
+              <p className="mt-0.5 text-xs text-neutral-500">
+                Presets cover common targets; add anything else below.
+              </p>
+              <CheckGroup
+                options={LOCATION_PRESETS.map((p) => p.label)}
+                selected={new Set(
+                  LOCATION_PRESETS.filter((p) => locPresets.has(p.key)).map((p) => p.label),
+                )}
+                onToggle={(label) => {
+                  const p = LOCATION_PRESETS.find((x) => x.label === label)
+                  if (p) toggle(locPresets, setLocPresets)(p.key)
+                }}
+                columns={3}
+              />
+              <div className="mt-2">
+                <TextField
+                  label="Custom locations"
+                  value={form.target_locations}
+                  onChange={set('target_locations')}
+                  placeholder="e.g. Denver, CO; Remote - Canada"
+                />
+              </div>
             </div>
-          </section>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Role domains
+              </p>
+              <CheckGroup
+                options={ROLE_PRESETS.map((p) => p.label)}
+                selected={new Set(
+                  ROLE_PRESETS.filter((p) => rolePresets.has(p.key)).map((p) => p.label),
+                )}
+                onToggle={(label) => {
+                  const p = ROLE_PRESETS.find((x) => x.label === label)
+                  if (p) toggle(rolePresets, setRolePresets)(p.key)
+                }}
+                columns={3}
+              />
+              <div className="mt-2">
+                <TextField
+                  label="Custom keywords"
+                  value={form.role_domains}
+                  onChange={set('role_domains')}
+                  placeholder="comma-separated phrases the matcher should know"
+                />
+              </div>
+            </div>
+          </Section>
 
-          <section className="border-t border-neutral-800 pt-4">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Notes
-            </h4>
-            <div className="mt-2">
-              {field('notes', '', 'anything else the matcher should know', true)}
-            </div>
-          </section>
+          <Section title="Notes">
+            <TextField
+              label=""
+              value={form.notes}
+              onChange={set('notes')}
+              placeholder="anything else the matcher should know"
+              multiline
+            />
+          </Section>
 
           <div className="flex items-center gap-3 border-t border-neutral-800 pt-4">
             <button
@@ -182,4 +366,17 @@ export function ProfileCard() {
       )}
     </div>
   )
+}
+
+/** Keep a stored custom value selectable instead of silently dropping it. */
+function companySizeOptions(current: string): string[] {
+  return current && !(COMPANY_SIZES as readonly string[]).includes(current)
+    ? [...COMPANY_SIZES, current]
+    : [...COMPANY_SIZES]
+}
+
+function workAuthOptions(current: string): string[] {
+  return current && !(WORK_AUTH as readonly string[]).includes(current)
+    ? [...WORK_AUTH, current]
+    : [...WORK_AUTH]
 }

@@ -178,7 +178,9 @@ def location_ok(location: str | None, geo: GeoFilter) -> bool:
                 r"\b(?:us|usa|u\.s\.a?\.?|united states|america)\b", loc
             )
             return not (_NON_US_REMOTE_RE.search(loc) and not us_eligible)
-        return state in geo.states
+        # No targeted states → any US remote qualifies; otherwise the
+        # remote job's state must be one of the targets.
+        return not geo.states or state in geo.states
     for place in geo.places:
         if place in loc:
             return True
