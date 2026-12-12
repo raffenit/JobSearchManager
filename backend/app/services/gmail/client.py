@@ -85,14 +85,15 @@ _BULK_PRECEDENCE = {"bulk", "list", "junk"}
 
 
 def _is_bulk(headers: dict[str, str]) -> bool:
-    """Mailing-list/marketing markers: List-Unsubscribe, bulk precedence, or
-    an Auto-Submitted value other than 'no'."""
+    """Mailing-list/marketing markers: List-Unsubscribe or bulk precedence.
+
+    Auto-Submitted (RFC 3834) is intentionally excluded because transactional
+    application confirmations from HR/university systems routinely set
+    ``Auto-Submitted: auto-generated``.
+    """
     if "list-unsubscribe" in headers:
         return True
-    if headers.get("precedence", "").lower() in _BULK_PRECEDENCE:
-        return True
-    auto = headers.get("auto-submitted", "").lower()
-    return bool(auto) and auto != "no"
+    return headers.get("precedence", "").lower() in _BULK_PRECEDENCE
 
 
 def parse_message(msg: dict[str, Any], own_email: str | None) -> ParsedMessage:

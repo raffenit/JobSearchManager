@@ -16,10 +16,15 @@ from app.models import (
     Application,
     ApplicationStage,
     JobSource,
+    MailSource,
     TrackedOrg,
 )
 from app.services.gmail.client import ParsedMessage, extract_email_address
-from app.services.gmail.rules import normalize_company_name, sender_domain_labels
+from app.services.gmail.rules import (
+    classify_sender,
+    normalize_company_name,
+    sender_domain_labels,
+)
 
 
 def suggest_application(
@@ -56,10 +61,11 @@ def suggest_application(
 # create pipeline entries. Deliberately narrower than _UPDATE_SUBJECT_RE:
 # a wrong auto-created app is worse than an unlinked thread.
 _CONFIRMATION_RE = re.compile(
-    r"application (?:received|confirmation|has been received|was received)|"
+    r"application (?:received|confirmation|receipt|has been received|"
+    r"was received|submitted)|"
     r"thank(?:s| you) for (?:your )?(?:application|interest|applying)|"
     r"taking the time to (?:apply|submit)|"
-    r"(?:successfully )?received your application",
+    r"(?:successfully )?(?:received|receipt of) your application",
     re.IGNORECASE,
 )
 
@@ -101,7 +107,7 @@ _ROLE_PATTERNS = (
 _SUBJECT_ROLE_RES = (
     # "Application Received for Principal Engineer Device Design"
     re.compile(
-        r"(?:application|confirmation)\s+(?:received|confirmation)\s+for\s+(.+)$",
+        r"(?:application|confirmation)\s+(?:received|confirmation|receipt|submitted)\s+for\s+(.+)$",
         re.IGNORECASE,
     ),
 )
@@ -390,6 +396,27 @@ def _company_candidates(company: str, applications: list[Application]) -> list[A
     ]
 
 
+def _sender_domain_company(
+    from_header: str, applications: list[Application]
+) -> str | None:
+    """Employer name from an existing application matching the sender domain.
+
+    Shared ATS / job-board domains (workday.com, greenhouse.io, etc.) send on
+    behalf of many employers and must not override display-name extraction.
+    """
+    if classify_sender(from_header) != MailSource.OTHER:
+        return None
+    domain_labels = sender_domain_labels(from_header)
+    if not domain_labels:
+        return None
+    matched_by_norm: dict[str, str] = {}
+    for app in applications:
+        norm = normalize_company_name(app.company)
+        if norm and (set(norm.split()) & domain_labels):
+            matched_by_norm.setdefault(norm, app.company)
+    return next(iter(matched_by_norm.values())) if len(matched_by_norm) == 1 else None
+
+
 def ensure_application(
     session: Session,
     parsed: ParsedMessage,
@@ -414,6 +441,11 @@ def ensure_application(
         company = _extract_company(extract_text) or _subject_company(
             parsed.subject or ""
         )
+    if company is None:
+        # Match an existing employer by sender domain before falling back to
+        # the display name, so "Jane Doe <jane@acme.com>" doesn't create a
+        # duplicate app under the recruiter's personal name.
+        company = _sender_domain_company(parsed.sender, applications)
     if company is None:
         # ATS vendor domains (myworkday.com etc.) hide the employer — the
         # sender's display name ("Alcon Workday") is the remaining signal.
