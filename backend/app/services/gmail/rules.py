@@ -100,7 +100,15 @@ _NEGATIVE_SUBJECT_RE = re.compile(
     r"job alerts?[^.]{0,80}(?:created|set up|confirmed|activated)|"
     r"(?:created|set up|confirmed|activated)[^.]{0,40}job alerts?|"
     r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*|"
-    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b",
+    r"job alerts?[^.]{0,60}(?:expir|paus|stop|inactive|ending)\w*)\b|"
+    # Application-funnel drip sequences (auto-apply agents, staffing
+    # marketplaces): nag/reminder/close-out lifecycle mail, not real
+    # correspondence. Deliberately narrow — a human recruiter's
+    # "following up on your application" must not match.
+    r"application process is incomplete|application is still waiting|"
+    r"closing your application|finish your job application|"
+    r"complete your application|instant work offer|"
+    r"steps to complete onboarding|complete your onboarding\b",
     re.IGNORECASE,
 )
 
@@ -250,50 +258,59 @@ def job_score(
     win — explicit watch intent overrides a block).
     """
     domain = _sender_domain(from_header)
-    if domain and _domain_matches(domain, watched_domains):
+    watched = bool(domain) and _domain_matches(domain, watched_domains)
+    if watched:
+        # Watched orgs get a passing score — except lifecycle/marketing
+        # subjects, which are drip campaigns, not correspondence. Drop them
+        # outright rather than letting them land in the review queue.
+        if _NEGATIVE_SUBJECT_RE.search(subject):
+            return 0
         return JOB_SCORE_THRESHOLD + 2
-    if domain and _domain_matches(domain, _NON_JOB_SENDER_DOMAINS):
-        return 0
-    if domain and _domain_matches(domain, blocked_domains):
-        return 0
-    address = extract_email_address(from_header).lower()
-    if address and address in blocked_emails:
-        return 0
+    else:
+        if domain and _domain_matches(domain, _NON_JOB_SENDER_DOMAINS):
+            return 0
+        if domain and _domain_matches(domain, blocked_domains):
+            return 0
+        address = extract_email_address(from_header).lower()
+        if address and address in blocked_emails:
+            return 0
 
-    source = classify_sender(from_header)
-    score = 0
-    if source == MailSource.LINKEDIN_ALERT:
-        score += _LINKEDIN_DOMAIN_SCORE
-    elif source != MailSource.OTHER:
-        score += _ATS_DOMAIN_SCORE
-    if _JOB_KEYWORD_RE.search(subject):
-        score += _SUBJECT_KEYWORD_SCORE
-    elif (
-        source != MailSource.LINKEDIN_ALERT
-        and _JOB_KEYWORD_RE.search(snippet)
-    ):
-        # Snippet-only hits are too weak for LinkedIn's volume — Learning
-        # and notification mail routinely mention "role"/"skills" in previews.
-        score += _SNIPPET_KEYWORD_SCORE
-    local = _sender_local_part(from_header).lower()
-    # Token match, not substring: "jobalerts-noreply" must not count as a
-    # recruiter local just because it contains "job". Allow short suffixes
-    # so careers@/recruiting@/hiring-manager@ still match.
-    local_tokens = [t for t in re.split(r"[^a-z0-9]+", local) if t]
-    if any(
-        token == part or (token.startswith(part) and len(token) - len(part) <= 3)
-        for token in local_tokens
-        for part in _RECRUITER_LOCAL_PARTS
-    ):
-        score += _RECRUITER_LOCAL_SCORE
+        source = classify_sender(from_header)
+        score = 0
+        if source == MailSource.LINKEDIN_ALERT:
+            score += _LINKEDIN_DOMAIN_SCORE
+        elif source != MailSource.OTHER:
+            score += _ATS_DOMAIN_SCORE
+        if _JOB_KEYWORD_RE.search(subject):
+            score += _SUBJECT_KEYWORD_SCORE
+        elif (
+            source != MailSource.LINKEDIN_ALERT
+            and _JOB_KEYWORD_RE.search(snippet)
+        ):
+            # Snippet-only hits are too weak for LinkedIn's volume — Learning
+            # and notification mail routinely mention "role"/"skills" in previews.
+            score += _SNIPPET_KEYWORD_SCORE
+        local = _sender_local_part(from_header).lower()
+        # Token match, not substring: "jobalerts-noreply" must not count as a
+        # recruiter local just because it contains "job". Allow short suffixes
+        # so careers@/recruiting@/hiring-manager@ still match.
+        local_tokens = [t for t in re.split(r"[^a-z0-9]+", local) if t]
+        if any(
+            token == part or (token.startswith(part) and len(token) - len(part) <= 3)
+            for token in local_tokens
+            for part in _RECRUITER_LOCAL_PARTS
+        ):
+            score += _RECRUITER_LOCAL_SCORE
+        if _NEGATIVE_SUBJECT_PREFIX_RE.search(subject) and source == MailSource.OTHER:
+            score = min(score, JOB_SCORE_THRESHOLD - 1)
+        # Bulk penalty only applies to unclassified senders — ATS/board mail
+        # legitimately carries List-Unsubscribe and must not be penalized for it.
+        if is_bulk and source == MailSource.OTHER:
+            score -= _BULK_PENALTY
+    # Lifecycle/marketing subject patterns penalize unclassified and
+    # ATS/board senders alike.
     if _NEGATIVE_SUBJECT_RE.search(subject):
         score -= _NEGATIVE_SUBJECT_PENALTY
-    if _NEGATIVE_SUBJECT_PREFIX_RE.search(subject) and source == MailSource.OTHER:
-        score = min(score, JOB_SCORE_THRESHOLD - 1)
-    # Bulk penalty only applies to unclassified senders — ATS/board mail
-    # legitimately carries List-Unsubscribe and must not be penalized for it.
-    if is_bulk and source == MailSource.OTHER:
-        score -= _BULK_PENALTY
     return score
 
 

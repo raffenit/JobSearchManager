@@ -7,6 +7,7 @@ job-related threads are stored — personal mail never enters the inbox tables.
 
 import logging
 from dataclasses import dataclass, field
+from typing import Container
 
 from sqlmodel import Session, select
 
@@ -63,6 +64,7 @@ class SyncStats:
     skipped_unrelated: int = 0
     linked: int = 0
     queued_for_review: int = 0
+    backfilled_candidates: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -73,6 +75,7 @@ class SyncStats:
             "skipped_unrelated": self.skipped_unrelated,
             "linked": self.linked,
             "queued_for_review": self.queued_for_review,
+            "backfilled_candidates": self.backfilled_candidates,
             "errors": self.errors,
         }
 
@@ -89,16 +92,20 @@ def _collect_thread_ids(
     state: SyncState | None,
     stats: SyncStats,
     watched_domains: set[str],
+    backfill: bool = False,
+    only_domains: Container[str] | None = None,
 ) -> tuple[list[str], bool]:
     """Return (thread_ids, used_history).
 
     Incremental path: history.list gives message ids → resolve each to its
-    thread (deltas are small). Bootstrap path: threads.list matches the query
-    directly — one call per 100 threads instead of two calls per message —
-    plus one query per watched org domain, since org mail may lack the job
-    keywords the main bootstrap query requires.
+    thread (deltas are small). Query path (bootstrap or backfill):
+    threads.list matches the query directly — one call per 100 threads
+    instead of two calls per message — plus one query per watched org
+    domain, since org mail may lack the job keywords the main query
+    requires. `only_domains` restricts the per-domain queries (used when
+    backfilling a newly tracked org) and skips the generic query.
     """
-    if state and state.cursor:
+    if not backfill and state and state.cursor:
         try:
             message_ids = client.list_history_added(state.cursor)
         except HistoryExpiredError:
@@ -117,9 +124,13 @@ def _collect_thread_ids(
                     thread_ids.append(tid)
             return thread_ids, True
 
-    thread_ids = client.list_thread_ids(BOOTSTRAP_QUERY)
+    if only_domains is None:
+        thread_ids = client.list_thread_ids(BOOTSTRAP_QUERY)
+    else:
+        thread_ids = []
     seen_threads = set(thread_ids)
-    for domain in watched_domains:
+    domain_set = only_domains if only_domains is not None else watched_domains
+    for domain in domain_set:
         for tid in client.list_thread_ids(f"from:{domain} newer_than:180d"):
             if tid not in seen_threads:
                 seen_threads.add(tid)
@@ -299,8 +310,19 @@ def _save_cursor(session: Session, history_id: str | None) -> None:
     state.updated_at = utcnow()
 
 
-def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
-    """Sync Gmail → DB. `client` is injectable for tests."""
+def run_sync(
+    session: Session,
+    client: GmailClient | None = None,
+    backfill: bool = False,
+    only_domains: Container[str] | None = None,
+) -> SyncStats:
+    """Sync Gmail → DB. `client` is injectable for tests.
+
+    `backfill=True` forces the query path (skipping the history cursor) and
+    drops thread ids we already store, so it only fetches mail ingested
+    before a domain became watched. `only_domains` limits the per-domain
+    queries — used to backfill a single newly tracked org.
+    """
     stats = SyncStats()
     own_email = tokens.account_email()
 
@@ -317,7 +339,20 @@ def run_sync(session: Session, client: GmailClient | None = None) -> SyncStats:
         blocked = session.exec(select(BlockedSender)).all()
         blocked_domains = {b.pattern for b in blocked if b.kind == "domain"}
         blocked_emails = {b.pattern for b in blocked if b.kind == "email"}
-        thread_ids, _ = _collect_thread_ids(client, state, stats, watched_domains)
+        thread_ids, _ = _collect_thread_ids(
+            client, state, stats, watched_domains,
+            backfill=backfill, only_domains=only_domains,
+        )
+        if backfill:
+            known = set(
+                session.exec(
+                    select(Thread.provider_thread_id).where(
+                        Thread.provider_thread_id.is_not(None)
+                    )
+                ).all()
+            )
+            thread_ids = [t for t in thread_ids if t not in known]
+            stats.backfilled_candidates = len(thread_ids)
 
         applications = list(session.exec(select(Application)).all())
 

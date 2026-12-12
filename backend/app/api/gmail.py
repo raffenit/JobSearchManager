@@ -55,11 +55,15 @@ def gmail_status(session: Session = Depends(get_session)) -> dict:
 
 
 @router.post("/sync")
-def gmail_sync_now(session: Session = Depends(get_session)) -> dict:
+def gmail_sync_now(
+    backfill: bool = False, session: Session = Depends(get_session)
+) -> dict:
+    """Sync now; `?backfill=true` forces the domain-query path and only
+    fetches threads not already stored (for mail predating a watch)."""
     if not tokens.is_connected():
         raise HTTPException(status_code=409, detail="Gmail is not connected")
     try:
-        stats = gmail_sync.run_sync(session)
+        stats = gmail_sync.run_sync(session, backfill=backfill)
     except tokens.OAuthError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except GmailAPIError as exc:

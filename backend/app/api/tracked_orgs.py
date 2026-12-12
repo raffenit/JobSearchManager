@@ -2,15 +2,39 @@
 career centers, target employers) whose people we always ingest mail from,
 and whose own career sites we can poll for openings."""
 
+import logging
+import threading
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from app.db import get_session
+from app.db import engine, get_session
 from app.models import TrackedOrg, TrackedOrgCreate, TrackedOrgRead, TrackedOrgUpdate
+from app.services.gmail import sync as gmail_sync
+from app.services.gmail import tokens
+from app.services.gmail.linking import org_sender_domains
 from app.services.gmail.rules import normalize_domain
 from app.services.jobsources.registry import detect_adapter
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/tracked-orgs", tags=["tracked-orgs"])
+
+
+def _backfill_org_mail(domains: set[str]) -> None:
+    """Pull the new org's existing Gmail threads — mail that arrived before
+    the org was watched sits behind the sync cursor and would otherwise
+    wait for history expiry (~a week) to surface."""
+    try:
+        if not tokens.is_connected():
+            return
+        with Session(engine) as session:
+            stats = gmail_sync.run_sync(
+                session, backfill=True, only_domains=domains
+            )
+        log.info("tracked-org mail backfill (%s): %s", ",".join(sorted(domains)), stats.as_dict())
+    except Exception:
+        log.exception("tracked-org mail backfill failed")
 
 
 def _validate_careers_url(url: str | None) -> str | None:
@@ -61,6 +85,11 @@ def create_tracked_org(
     session.add(org)
     session.commit()
     session.refresh(org)
+    threading.Thread(
+        target=_backfill_org_mail,
+        args=(org_sender_domains(org),),
+        daemon=True,
+    ).start()
     return org
 
 

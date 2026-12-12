@@ -257,6 +257,33 @@ class TestIsJobRelated:
         # Unrelated senders still need keywords.
         assert not is_job_related("mom@gmail.com", "dinner friday?", "", watched)
 
+    def test_watched_domain_lifecycle_subject_dropped(self) -> None:
+        # Tracked orgs' automated drip campaigns are not correspondence —
+        # they must not beat the watch the way ordinary mail does.
+        watched = {"talentpluto.com", "mercor.com"}
+        for subject in (
+            "Rachael, your application process is incomplete",
+            "Rachael, closing your application",
+            "Instant Work Offer: Generalist Expert",
+            "Mercor Offer -- Next Steps to Complete Onboarding",
+        ):
+            assert not is_job_related(
+                "Pluto <pluto@mail.talentpluto.com>", subject, "", watched
+            ), subject
+        # A human reply from the same watched domain still passes.
+        assert is_job_related(
+            "Jane <jane@talentpluto.com>", "Re: your background", "",
+            watched,
+        )
+
+    def test_unwatched_lifecycle_subject_penalized(self) -> None:
+        # Same drip shapes from an unwatched sender score below threshold.
+        assert not is_job_related(
+            "Growth <growth@someagency.example>",
+            "Your application process is incomplete",
+            "please complete the steps",
+        )
+
 
 class TestNormalizeDomain:
     def test_accepts_urls_emails_and_bare_domains(self) -> None:
