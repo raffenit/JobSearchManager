@@ -61,6 +61,22 @@ class TestCoreTextProperties:
         assert "Biostatistics" in core
         assert "survival analysis" in core
 
+    def test_duty_sentences_and_short_role_headings_survive(self) -> None:
+        desc = (
+            "About Us\n"
+            "We build great things.\n\n"
+            "Overview\n"
+            "Pay vendors and reconcile accounts weekly.\n"
+            "Build financial reporting models in Python.\n\n"
+            "About Role\n"
+            "Partner with clinical ops.\n"
+        )
+        core = core_text(desc)
+        assert "We build great things" not in core
+        assert "Pay vendors and reconcile accounts weekly." in core
+        assert "Build financial reporting models in Python." in core
+        assert "Partner with clinical ops." in core
+
     def test_keyword_match_score_ignores_job_boilerplate(self) -> None:
         resume = "Senior data scientist skilled in python, genomics, bioinformatics, kubernetes."
         base_job = (
