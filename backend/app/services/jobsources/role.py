@@ -105,7 +105,7 @@ def role_match(title: str | None, rf: RoleFilter) -> bool | None:
     return len(matched_title_tokens) >= 2
 
 
-_BLACKLIST_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[+#]+)?")
+_BLACKLIST_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[+#]+(?![a-z0-9]))?")
 
 
 def parse_excluded_keywords(text: str | None) -> list[tuple[str, ...]]:
