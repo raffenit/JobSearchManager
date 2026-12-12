@@ -306,3 +306,29 @@ class TestGmailMultiApplicationProperties:
             assert thread.application_id != existing_id
             new_app = next(a for a in apps if a.id == thread.application_id)
             assert new_app.role == "Bioinformatics Analyst"
+
+    def test_recruiter_confirmation_reuses_existing_app_by_domain(self) -> None:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(engine)
+
+        with Session(engine) as session:
+            existing = Application(company="Acme Corp", role="Research Scientist")
+            session.add(existing)
+            session.commit()
+            existing_id = existing.id
+
+            msg = _raw_message(
+                "m2",
+                "t2",
+                "Jane Doe <jane@acme.com>",
+                "Application Received for Research Scientist",
+                "We received your application for Research Scientist.",
+            )
+            client = _FakeClient("t2", {"id": "t2", "messages": [msg]})
+            run_sync(session, client=client)
+
+            apps = list(session.exec(select(Application)).all())
+            thread = session.exec(select(Thread)).one()
+
+            assert len(apps) == 1
+            assert thread.application_id == existing_id

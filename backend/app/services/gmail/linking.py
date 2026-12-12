@@ -391,6 +391,21 @@ def _company_candidates(company: str, applications: list[Application]) -> list[A
     ]
 
 
+def _sender_domain_company(
+    from_header: str, applications: list[Application]
+) -> str | None:
+    """Employer name from an existing application matching the sender domain."""
+    domain_labels = sender_domain_labels(from_header)
+    if not domain_labels:
+        return None
+    matched_by_norm: dict[str, str] = {}
+    for app in applications:
+        norm = normalize_company_name(app.company)
+        if norm and (set(norm.split()) & domain_labels):
+            matched_by_norm.setdefault(norm, app.company)
+    return next(iter(matched_by_norm.values())) if len(matched_by_norm) == 1 else None
+
+
 def ensure_application(
     session: Session,
     parsed: ParsedMessage,
@@ -415,6 +430,11 @@ def ensure_application(
         company = _extract_company(extract_text) or _subject_company(
             parsed.subject or ""
         )
+    if company is None:
+        # Match an existing employer by sender domain before falling back to
+        # the display name, so "Jane Doe <jane@acme.com>" doesn't create a
+        # duplicate app under the recruiter's personal name.
+        company = _sender_domain_company(parsed.sender, applications)
     if company is None:
         # ATS vendor domains (myworkday.com etc.) hide the employer — the
         # sender's display name ("Alcon Workday") is the remaining signal.
