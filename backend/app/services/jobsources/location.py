@@ -37,6 +37,19 @@ _STATE_CODES = {
 }
 _NAME_TO_CODE = {name: code for code, name in _STATE_CODES.items()}
 
+# Countries whose remote jobs won't work for a US-based seeker. Checked
+# only when no US state parses — "Remote - Canada" must not pass as
+# unrestricted remote.
+_NON_US_REMOTE_RE = re.compile(
+    r"\b(canada|mexico|india|poland|romania|philippines|brazil|argentina|"
+    r"united kingdom|\buk\b|ireland|germany|france|netherlands|spain|"
+    r"portugal|australia|singapore|japan|china|ukraine|south africa|"
+    r"pakistan|bangladesh|vietnam|thailand|malaysia|indonesia|"
+    r"new zealand|israel|turkey|greece|italy|sweden|norway|denmark|"
+    r"finland|belgium|switzerland|austria|hungary|czech(?:ia| republic))\b",
+    re.I,
+)
+
 _REMOTE_RE = re.compile(r"\bremote\b", re.I)
 # "Remote - US", "Remote, United States", "Remote - USA" → unrestricted.
 _UNRESTRICTED_RE = re.compile(r"\b(remote|united states|usa|u\.s\.)\b", re.I)
@@ -155,8 +168,16 @@ def location_ok(location: str | None, geo: GeoFilter) -> bool:
     if _REMOTE_RE.search(loc):
         state = _state_in(location)
         # "US"/no state → unrestricted remote; a named state must be allowed.
-        if state in (None, "US"):
+        if state == "US":
             return True
+        if state is None:
+            # "Remote (Canada or US)" stays — US eligibility wins. But a
+            # non-US country with no US marker ("Remote - Canada") is
+            # restricted geography.
+            us_eligible = re.search(
+                r"\b(?:us|usa|u\.s\.a?\.?|united states|america)\b", loc
+            )
+            return not (_NON_US_REMOTE_RE.search(loc) and not us_eligible)
         return state in geo.states
     for place in geo.places:
         if place in loc:
