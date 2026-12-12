@@ -319,6 +319,7 @@ class TrackedOrgCreate(SQLModel):
 
 class TrackedOrgUpdate(SQLModel):
     name: Optional[str] = None
+    domain: Optional[str] = None
     domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
     is_staffing: Optional[bool] = None

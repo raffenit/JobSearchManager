@@ -6,7 +6,114 @@ interface TrackedOrgsProps {
   onChanged: () => Promise<void>
 }
 
-function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
+interface OrgPatch {
+  name: string
+  domain: string
+  domain_aliases: string | null
+  careers_url: string | null
+  is_staffing: boolean
+}
+
+function OrgEditRow({
+  org,
+  onSave,
+  onCancel,
+}: {
+  org: TrackedOrg
+  onSave: (patch: OrgPatch) => Promise<void>
+  onCancel: () => void
+}) {
+  const [name, setName] = useState(org.name)
+  const [domain, setDomain] = useState(org.domain)
+  const [aliases, setAliases] = useState(org.domain_aliases ?? '')
+  const [careersUrl, setCareersUrl] = useState(org.careers_url ?? '')
+  const [isStaffing, setIsStaffing] = useState(org.is_staffing)
+  const [saving, setSaving] = useState(false)
+
+  const submit = async () => {
+    if (!name.trim() || !domain.trim()) return
+    setSaving(true)
+    try {
+      await onSave({
+        name: name.trim(),
+        domain: domain.trim(),
+        domain_aliases: aliases.trim() || null,
+        careers_url: careersUrl.trim() || null,
+        is_staffing: isStaffing,
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 p-2 text-sm">
+      <input
+        aria-label="Edit org name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Org name"
+        className="rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+      />
+      <input
+        aria-label="Edit domain"
+        value={domain}
+        onChange={(e) => setDomain(e.target.value)}
+        placeholder="domain"
+        className="rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+      />
+      <input
+        aria-label="Edit alias domains"
+        value={aliases}
+        onChange={(e) => setAliases(e.target.value)}
+        placeholder="alias domains, comma-sep"
+        className="w-48 rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+      />
+      <input
+        aria-label="Edit careers URL"
+        value={careersUrl}
+        onChange={(e) => setCareersUrl(e.target.value)}
+        placeholder="careers URL (optional)"
+        className="w-64 rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
+      />
+      <label className="flex items-center gap-1.5 text-xs text-neutral-400">
+        <input
+          type="checkbox"
+          checked={isStaffing}
+          onChange={(e) => setIsStaffing(e.target.checked)}
+          className="accent-violet-500"
+        />
+        staffing agency
+      </label>
+      <div className="ml-auto flex items-center gap-1">
+        <button
+          onClick={() => void submit()}
+          disabled={saving || !name.trim() || !domain.trim()}
+          className="rounded bg-sky-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <button
+          onClick={onCancel}
+          disabled={saving}
+          className="rounded px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function OrgRow({
+  org,
+  onEdit,
+  onRemove,
+}: {
+  org: TrackedOrg
+  onEdit: () => void
+  onRemove: () => void
+}) {
   return (
     <li className="flex flex-wrap items-center gap-2 text-sm">
       <span className="font-medium">{org.name}</span>
@@ -33,12 +140,20 @@ function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
           {org.domain_aliases.split(',').filter(Boolean).length === 1 ? '' : 'es'}
         </span>
       )}
-      <button
-        onClick={onRemove}
-        className="ml-auto rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-400"
-      >
-        remove
-      </button>
+      <div className="ml-auto flex items-center gap-1">
+        <button
+          onClick={onEdit}
+          className="rounded px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-sky-300"
+        >
+          edit
+        </button>
+        <button
+          onClick={onRemove}
+          className="rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-400"
+        >
+          remove
+        </button>
+      </div>
     </li>
   )
 }
@@ -46,6 +161,7 @@ function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
 export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
   const [orgs, setOrgs] = useState<TrackedOrg[] | null>(null)
   const [open, setOpen] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
   const [careersUrl, setCareersUrl] = useState('')
@@ -98,10 +214,33 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
     }
   }
 
+  const saveEdit = async (org: TrackedOrg, patch: OrgPatch) => {
+    setError(null)
+    setNotice(null)
+    try {
+      const updated = await api.updateTrackedOrg(org.id, patch)
+      if (!org.is_staffing && updated.is_staffing) {
+        await api.createApplication({
+          company: updated.name,
+          role: 'Staffing',
+          source: 'direct',
+          stage: 'saved',
+          kind: 'staffing',
+        })
+      }
+      setEditingId(null)
+      setNotice(`Updated ${updated.name} (${updated.domain})`)
+      await Promise.all([load(), onChanged()])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update org')
+    }
+  }
+
   const remove = async (org: TrackedOrg) => {
     setError(null)
     try {
       await api.deleteTrackedOrg(org.id)
+      if (editingId === org.id) setEditingId(null)
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove org')
@@ -141,9 +280,27 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
                         {label}
                       </p>
                       <ul className="flex flex-col gap-1">
-                        {items.map((org) => (
-                          <OrgRow key={org.id} org={org} onRemove={() => void remove(org)} />
-                        ))}
+                        {items.map((org) =>
+                          editingId === org.id ? (
+                            <OrgEditRow
+                              key={org.id}
+                              org={org}
+                              onSave={(patch) => saveEdit(org, patch)}
+                              onCancel={() => setEditingId(null)}
+                            />
+                          ) : (
+                            <OrgRow
+                              key={org.id}
+                              org={org}
+                              onEdit={() => {
+                                setError(null)
+                                setNotice(null)
+                                setEditingId(org.id)
+                              }}
+                              onRemove={() => void remove(org)}
+                            />
+                          ),
+                        )}
                       </ul>
                     </div>
                   ),

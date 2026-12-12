@@ -114,6 +114,7 @@ export const api = {
     request<TrackedOrg>('/tracked-orgs', { method: 'POST', body: JSON.stringify(input) }),
   updateTrackedOrg: (id: number, patch: {
     name?: string
+    domain?: string
     domain_aliases?: string | null
     careers_url?: string | null
     is_staffing?: boolean

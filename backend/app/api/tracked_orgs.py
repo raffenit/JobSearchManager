@@ -103,21 +103,53 @@ def update_tracked_org(
     if org is None:
         raise HTTPException(status_code=404, detail="Tracked org not found")
     data = payload.model_dump(exclude_unset=True)
+    if "domain" in data:
+        if data["domain"] is None:
+            raise HTTPException(status_code=422, detail="domain cannot be empty")
+        domain = normalize_domain(data["domain"])
+        if "." not in domain or len(domain) < 4:
+            raise HTTPException(
+                status_code=422, detail=f"invalid domain: {data['domain']!r}"
+            )
+        clash = session.exec(
+            select(TrackedOrg).where(
+                TrackedOrg.domain == domain, TrackedOrg.id != org_id
+            )
+        ).first()
+        if clash is not None:
+            raise HTTPException(status_code=409, detail=f"{domain} is already tracked")
+        data["domain"] = domain
     if "careers_url" in data:
         data["careers_url"] = _validate_careers_url(data["careers_url"])
-    if "domain_aliases" in data and data["domain_aliases"]:
-        data["domain_aliases"] = ",".join(
-            d for d in (normalize_domain(p) for p in data["domain_aliases"].split(",")) if d
-        ) or None
+    if "domain_aliases" in data:
+        raw_aliases = data["domain_aliases"]
+        data["domain_aliases"] = (
+            ",".join(
+                d
+                for d in (normalize_domain(p) for p in raw_aliases.split(","))
+                if d
+            )
+            or None
+            if raw_aliases
+            else None
+        )
+    old_domains = org_sender_domains(org)
     for field, value in data.items():
-        if field == "name" and isinstance(value, str):
-            value = value.strip()
-            if not value:
+        if field == "name":
+            if not isinstance(value, str) or not value.strip():
                 raise HTTPException(status_code=422, detail="name cannot be empty")
+            value = value.strip()
         setattr(org, field, value)
     session.add(org)
     session.commit()
     session.refresh(org)
+    added_domains = org_sender_domains(org) - old_domains
+    if added_domains:
+        threading.Thread(
+            target=_backfill_org_mail,
+            args=(added_domains,),
+            daemon=True,
+        ).start()
     return org
 
 
