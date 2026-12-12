@@ -110,10 +110,27 @@ _GENERIC_SUBJECT_RE = re.compile(
 
 _COMPANY_STOPWORDS = {"our company", "the company", "a company", "your company"}
 
+# Captures like "interest in this position" yield filler, not a title.
+_ROLE_LEADING_STOPWORDS = {
+    "this", "that", "these", "those", "the", "a", "an", "our", "your",
+    "my", "its", "current", "new", "same", "role", "job", "position",
+    "opportunity", "opening", "vacancy",
+}
+
 
 def _clean_field(value: str, limit: int = 120) -> str:
     value = re.sub(r"\s+", " ", value).strip(" \t\r\n,.;:|-–—")
     return value[:limit].strip()
+
+
+def _usable_role(value: str) -> str | None:
+    role = _clean_field(re.sub(r"^(?:the|a|an)\s+", "", value, flags=re.I))
+    if len(role) < 3:
+        return None
+    first = role.lower().split()[0]
+    if first in _ROLE_LEADING_STOPWORDS or role.lower() in _ROLE_LEADING_STOPWORDS:
+        return None
+    return role
 
 
 def _norm_text(value: str) -> str:
@@ -133,10 +150,9 @@ def _role_match(existing: str, role: str) -> bool:
 def _extract_role(subject: str, snippet: str) -> str | None:
     text = f"{subject} {snippet}"
     for pattern in _ROLE_PATTERNS:
-        match = pattern.search(text)
-        if match:
-            role = _clean_field(match.group(1))
-            if len(role) >= 3:
+        for match in pattern.finditer(text):
+            role = _usable_role(match.group(1))
+            if role:
                 return role
     # Subject fallback: "Innovations Engineer - Radiology Associates"
     # splits into role/company; a bare title subject works too, but generic
