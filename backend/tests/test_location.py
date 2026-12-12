@@ -151,6 +151,13 @@ class TestLocationOk:
         assert not location_ok("Washington, DC", geo)
         assert not location_ok("Washington, District of Columbia", geo)
 
+    def test_work_from_home_counts_as_remote(self) -> None:
+        # ADP requisition locations say "Work from home, <State>" — no
+        # "remote" keyword, but it is remote.
+        geo = parse_target_locations("Remote: US\nHybrid: TX; DFW")
+        assert is_remote_location("Work from home, Virginia, United States")
+        assert location_ok("Work from home, Virginia, United States", geo)
+
     def test_is_remote(self) -> None:
         assert is_remote_location("Remote - Texas")
         assert not is_remote_location("Phoenix, AZ")

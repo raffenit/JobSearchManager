@@ -141,7 +141,8 @@ _HYBRID_RE = re.compile(
 )
 _REMOTE_RE = re.compile(
     r"\(remote\)|\bfully remote\b|\b100%\s*remote\b|\bremote\s+position\b|"
-    r"\bwork\s+remotely\b|\boffice\s*/\s*remote\b|\bremote-first\b",
+    r"\bwork\s+remotely\b|\boffice\s*/\s*remote\b|\bremote-first\b|"
+    r"\bremote\s+office\b",
     re.I,
 )
 

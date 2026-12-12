@@ -51,7 +51,9 @@ _NON_US_REMOTE_RE = re.compile(
     re.I,
 )
 
-_REMOTE_RE = re.compile(r"\bremote\b", re.I)
+# "Work from home" is remote phrasing that lacks the word "remote" — ADP
+# requisition locations use it verbatim ("Work from home, Virginia").
+_REMOTE_RE = re.compile(r"\bremote\b|\bwork[- ]from[- ]home\b", re.I)
 # "Remote - US", "Remote, United States", "Remote - USA" → unrestricted.
 _UNRESTRICTED_RE = re.compile(r"\b(remote|united states|usa|u\.s\.)\b", re.I)
 
