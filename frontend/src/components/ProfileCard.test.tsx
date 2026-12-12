@@ -17,8 +17,8 @@ const mockProfile = {
   target_locations: null,
   role_domains: 'data science',
   excluded_keywords: 'intern, sales',
-  company_size_pref: null,
-  employment_types: null,
+  company_size_pref: 'Small (50–200)',
+  employment_types: 'Full-time, Contract',
   notes: null,
   full_name: null,
   phone: null,
@@ -59,5 +59,19 @@ describe('ProfileCard keyword blacklist', () => {
         }),
       )
     })
+  })
+
+  it('collapses checkbox sections into drawers with selected-value summaries', async () => {
+    const user = userEvent.setup()
+    render(<ProfileCard />)
+
+    const empDrawer = await screen.findByRole('button', { name: /employment types/i })
+    expect(empDrawer).toHaveAttribute('aria-expanded', 'false')
+    expect(empDrawer).toHaveTextContent('Full-time, Contract')
+    expect(screen.queryByRole('checkbox', { name: 'Full-time' })).not.toBeInTheDocument()
+
+    await user.click(empDrawer)
+    expect(empDrawer).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('checkbox', { name: 'Full-time' })).toBeChecked()
   })
 })

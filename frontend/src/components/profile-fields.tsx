@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 const INPUT_CLASS =
   'rounded-md bg-neutral-900 px-2 py-1 text-sm text-neutral-200 outline-none focus:ring-1 focus:ring-sky-500'
@@ -111,6 +111,51 @@ export function CheckGroup({
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** Collapsible drawer for dense checkbox groups; shows selected summary when closed. */
+export function CollapsibleDrawer({
+  title,
+  summary,
+  count,
+  children,
+}: {
+  title: string
+  summary: string
+  count?: number
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-neutral-950/40">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-neutral-800/40"
+      >
+        <span className="text-neutral-400">{open ? '▾' : '▸'}</span>
+        <span className="font-semibold uppercase tracking-wide text-neutral-400">
+          {title}
+        </span>
+        {typeof count === 'number' && count > 0 && (
+          <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-neutral-300">
+            {count}
+          </span>
+        )}
+        {!open && (
+          <span className="ml-auto truncate text-right text-neutral-400">
+            {summary || 'None selected'}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="flex flex-col gap-2 border-t border-neutral-800 p-3">
+          {children}
+        </div>
+      )}
+    </div>
   )
 }
 
