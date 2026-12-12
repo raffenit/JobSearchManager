@@ -113,6 +113,7 @@ export interface UserProfile {
   email: string
   target_locations: string | null
   role_domains: string | null
+  excluded_keywords: string | null
   company_size_pref: string | null
   employment_types: string | null
   notes: string | null

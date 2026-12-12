@@ -58,6 +58,7 @@ def _migrate_sqlite(engine) -> None:
             "score_version": "INTEGER",
         },
         "userprofile": {
+            "excluded_keywords": "TEXT",
             "employment_types": "TEXT",
             "full_name": "TEXT",
             "phone": "TEXT",
