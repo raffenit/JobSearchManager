@@ -107,11 +107,12 @@ class TestExcludedKeywords:
         assert is_excluded_title("Salesforce Developer", excluded) is False
 
     def test_symbol_and_short_language_tokens(self) -> None:
-        excluded = parse_excluded_keywords("C++ Engineer, C#")
+        excluded = parse_excluded_keywords("C++ Engineer, C#, sales")
         assert is_excluded_title("Senior C++ Engineer", excluded) is True
         assert is_excluded_title("Senior Software Engineer", excluded) is False
         assert is_excluded_title("Backend C# Developer", excluded) is True
         assert is_excluded_title("Backend Python Developer", excluded) is False
+        assert is_excluded_title("Sales+Marketing Manager", excluded) is True
 
     @given(title=st.text(min_size=0, max_size=80))
     def test_empty_blacklist_never_excludes(self, title: str) -> None:
