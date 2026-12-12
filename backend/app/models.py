@@ -269,6 +269,7 @@ class ThreadRead(SQLModel):
     review_verdict: Optional[str] = None
     mail_kind: str = "update"
     risk_flags: Optional[list[str]] = None
+    provider_thread_id: Optional[str] = None
 
 
 class MessageRead(SQLModel):

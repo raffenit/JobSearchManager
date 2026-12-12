@@ -137,8 +137,9 @@ _AUTOMATED_LOCAL_TOKENS = {
 # status changes, digests, scheduling) rather than personal outreach.
 _UPDATE_SUBJECT_RE = re.compile(
     r"application (?:received|confirmation|update|status)|"
-    r"thank(?:s| you) for (?:your )?application|"
-    r"we(?:'ve| have) received|status update|next steps|"
+    r"thank(?:s| you) for (?:your )?(?:application|interest|applying)|"
+    r"taking the time to apply|we(?:'ve| have) received|status update|"
+    r"next steps|"
     r"job alerts?|new jobs? (?:for|in|matching)|matches? for you|digest|"
     r"your (?:application|candidacy|interview)|"
     r"(?:interview|call|screen|assessment|take[- ]home).{0,30}"
@@ -393,7 +394,11 @@ def classify_mail_kind(
     automated_sender = any(t in _AUTOMATED_LOCAL_TOKENS for t in local_tokens)
     if source in (MailSource.ATS, MailSource.INDEED_ALERT) or automated_sender:
         return "update"
-    if _UPDATE_SUBJECT_RE.search(subject or ""):
+    # Confirmation phrasing often lives in the snippet when the subject is
+    # just the job title ("Research Scientist, Levi Lab-968579").
+    if _UPDATE_SUBJECT_RE.search(subject or "") or _UPDATE_SUBJECT_RE.search(
+        snippet or ""
+    ):
         return "update"
     return "outreach"
 

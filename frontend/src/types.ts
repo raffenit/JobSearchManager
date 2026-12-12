@@ -78,6 +78,7 @@ export interface Thread {
   needs_review: boolean
   review_verdict: 'relevant' | 'junk' | null
   junk_reason: JunkReason | null
+  provider_thread_id: string | null
 }
 
 export interface BlockedSender {

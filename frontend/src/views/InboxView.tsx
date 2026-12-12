@@ -420,7 +420,18 @@ function ThreadRow({
           )}
         </div>
       )}
-      <p className="mt-2 text-sm font-medium">{thread.subject}</p>
+      {thread.provider_thread_id ? (
+        <a
+          href={`https://mail.google.com/mail/u/0/#all/${thread.provider_thread_id}`}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 block text-sm font-medium text-sky-300 hover:text-sky-200"
+        >
+          {thread.subject} ↗
+        </a>
+      ) : (
+        <p className="mt-2 text-sm font-medium">{thread.subject}</p>
+      )}
       {thread.risk_flags && thread.risk_flags.length > 0 && (
         <div className="mt-1.5">
           <RiskChips flags={thread.risk_flags} />
