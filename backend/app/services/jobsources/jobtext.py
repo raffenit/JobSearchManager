@@ -53,7 +53,7 @@ _DROP_HEADING_RE = re.compile(
 
 # "About Acme" / "About Acme Corp:" company-intro heading (not "About the role").
 _ABOUT_ORG_RE = re.compile(
-    r"^(?:#+\s*)?(?i:about)\s+(?!(?i:(?:(?:the|this|our)\s+)?(?:role|position|opportunity|job|team)\b))"
+    r"^(?:#+\s*)?(?i:about)\s+(?!(?i:(?:(?:the|this|our)\s+)?(?:role|position|opportunity|job|team)(?:\s*:|$)))"
     r"[A-Z][A-Za-z0-9 &.,'-]{1,40}(?:\s*:|$)",
 )
 
@@ -69,6 +69,9 @@ _LEGAL_LINE_RE = re.compile(
 _MAX_HEADING_LEN = 80
 
 
+_COMPOUND_SPLIT_RE = re.compile(r"\s*(?:&|/|\band\b)\s*", re.IGNORECASE)
+
+
 def _classify_heading(line: str) -> str | None:
     """Return 'keep', 'drop', or None when `line` is not a section heading."""
     s = line.strip()
@@ -80,6 +83,12 @@ def _classify_heading(line: str) -> str | None:
             return "keep"
         if _DROP_HEADING_RE.match(head):
             return "drop"
+        parts = [p.strip() for p in _COMPOUND_SPLIT_RE.split(head) if p.strip()]
+        if len(parts) >= 2:
+            if all(_KEEP_HEADING_RE.match(p) for p in parts):
+                return "keep"
+            if all(_DROP_HEADING_RE.match(p) for p in parts):
+                return "drop"
     # Check "About <Company>: ..." after keep headings so "About Role" stays kept.
     if _ABOUT_ORG_RE.match(s):
         return "drop"

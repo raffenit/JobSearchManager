@@ -77,6 +77,20 @@ class TestCoreTextProperties:
         assert "Build financial reporting models in Python." in core
         assert "Partner with clinical ops." in core
 
+    def test_compound_headings_and_team_company_names(self) -> None:
+        desc = (
+            "About Team Rubicon\n"
+            "We are a veteran-led humanitarian org.\n\n"
+            "Responsibilities and Qualifications\n"
+            "Build Python ETL pipelines and SQL dashboards.\n\n"
+            "Benefits and Compensation\n"
+            "Medical, dental, vision, 401k.\n"
+        )
+        core = core_text(desc)
+        assert "humanitarian org" not in core
+        assert "Medical, dental" not in core
+        assert "Python ETL pipelines" in core
+
     def test_keyword_match_score_ignores_job_boilerplate(self) -> None:
         resume = "Senior data scientist skilled in python, genomics, bioinformatics, kubernetes."
         base_job = (
