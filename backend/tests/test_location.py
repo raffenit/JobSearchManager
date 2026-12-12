@@ -55,6 +55,58 @@ class TestLocationOk:
         # But non-US remote is still rejected.
         assert not location_ok("Remote - Ontario, Canada", geo)
 
+    def test_structured_remote_only_state(self) -> None:
+        geo = parse_target_locations("Remote: New York")
+        assert location_ok("Remote - New York", geo)
+        assert location_ok("Remote - NY", geo)
+        # Other states' remote jobs are out of scope.
+        assert not location_ok("Remote - Texas", geo)
+        assert not location_ok("Remote - California", geo)
+        # And remote-only targeting doesn't open onsite roles.
+        assert not location_ok("New York, NY", geo)
+
+    def test_structured_remote_us_wide(self) -> None:
+        geo = parse_target_locations("Remote: US")
+        assert location_ok("Remote - California", geo)
+        assert location_ok("Remote - Texas", geo)
+        assert not location_ok("Remote - Ontario, Canada", geo)
+
+    def test_structured_onsite_state_allows_its_remote(self) -> None:
+        # Open to Texas onsite → remote-TX is a superset, still fine.
+        geo = parse_target_locations("In-Person: Texas — Dallas, Plano")
+        assert location_ok("Dallas, TX", geo)
+        assert location_ok("Plano, TX", geo)
+        assert location_ok("Remote - Texas", geo)
+        assert not location_ok("Remote - California", geo)
+        # Houston is in-state → kept via state match (onsite or remote).
+        assert location_ok("Houston, TX", geo)
+        assert location_ok("Houston, TX - Remote", geo)
+        assert not location_ok("Denver, CO", geo)
+
+    def test_structured_sections_isolate_modalities(self) -> None:
+        geo = parse_target_locations(
+            "Remote: New York\nHybrid: Texas — Dallas\nIn-Person: CA — San Francisco"
+        )
+        assert location_ok("Remote - New York", geo)
+        # Hybrid TX implies remote-TX is fine too (state union).
+        assert location_ok("Remote - Texas", geo)
+        assert not location_ok("Remote - Colorado", geo)
+        assert location_ok("Dallas, TX", geo)
+        assert location_ok("San Francisco, CA", geo)
+        # State-level targeting keeps the whole state, not just named cities.
+        assert location_ok("Los Angeles, CA", geo)
+        assert not location_ok("Portland, OR", geo)
+        assert not location_ok("Boston, MA", geo)
+
+    def test_structured_city_state_form(self) -> None:
+        geo = parse_target_locations("Hybrid: Dallas, TX; Denver, CO")
+        assert location_ok("Dallas, TX", geo)
+        assert location_ok("Denver, CO", geo)
+        # Onsite states imply their remote jobs too.
+        assert location_ok("Remote - Texas", geo)
+        assert location_ok("Remote - Colorado", geo)
+        assert not location_ok("Remote - Arizona", geo)
+
     def test_word_colliding_codes_not_states(self) -> None:
         # "or"/"in"/"me" inside ordinary text must not read as Oregon/etc.
         assert location_ok("Remote (Canada or US)", _geo())

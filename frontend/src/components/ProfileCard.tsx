@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { CheckGroup, Section, SelectInput, TextField } from './profile-fields'
+import { LocationTargets } from './location-targets'
 
 interface ProfileForm {
   target_locations: string
@@ -23,8 +24,8 @@ const EMPTY: ProfileForm = {
 }
 
 // ── Structured targeting options ──────────────────────────────────────────
-// Presets emit parser-compatible fragments; the custom text field carries
-// anything the presets don't cover, so nothing is lost on save.
+// Role domains: preset checkboxes for common domains plus a free-text field
+// for anything else — the backend takes comma-separated phrases.
 
 interface Preset {
   key: string
@@ -34,15 +35,6 @@ interface Preset {
   /** True when the custom text already covers this preset (dedupe on save). */
   match: RegExp
 }
-
-const LOCATION_PRESETS: Preset[] = [
-  { key: 'remote-us', label: 'Remote — US nationwide', text: 'Remote - US', match: /\bremote\b/i },
-  { key: 'remote-tx', label: 'Remote — Texas only', text: 'Remote - Texas', match: /\btexas\b|\btx\b/i },
-  { key: 'dfw', label: 'DFW metro (Dallas–Fort Worth)', text: 'DFW metro', match: /\bdfw\b|dallas|fort worth/i },
-  { key: 'houston', label: 'Houston', text: 'Houston', match: /houston/i },
-  { key: 'austin', label: 'Austin', text: 'Austin', match: /austin/i },
-  { key: 'san-antonio', label: 'San Antonio', text: 'San Antonio', match: /san antonio/i },
-]
 
 const ROLE_PRESETS: Preset[] = [
   { key: 'data-science', label: 'Data science / scientist', text: 'data science, data scientist', match: /data scien/i },
@@ -63,6 +55,18 @@ const ROLE_PRESETS: Preset[] = [
   { key: 'prod-mgr', label: 'Product manager', text: 'product manager', match: /product manager/i },
   { key: 'swe', label: 'Software engineer', text: 'software engineer', match: /software engineer/i },
   { key: 'scientist', label: 'Scientist (general)', text: 'scientist', match: /scientist/i },
+  { key: 'research-sci', label: 'Research scientist', text: 'research scientist', match: /research scientist/i },
+  { key: 'biotech', label: 'Biotech / biopharma', text: 'biotech, biopharmaceutical, biopharma', match: /biotech|biopharma/i },
+  { key: 'pharma', label: 'Pharma / drug development', text: 'pharma, pharmaceutical, drug development', match: /pharma|drug development/i },
+  { key: 'clin-ops', label: 'Clinical operations', text: 'clinical operations, clinical ops', match: /clinical (?:operations|ops)/i },
+  { key: 'reg-affairs', label: 'Regulatory affairs', text: 'regulatory affairs, regulatory compliance', match: /regulatory/i },
+  { key: 'quality', label: 'Quality assurance', text: 'quality assurance, quality engineer', match: /quality (?:assurance|engineer)/i },
+  { key: 'lab-ops', label: 'Lab operations', text: 'lab operations, laboratory operations', match: /lab(?:oratory)? operations/i },
+  { key: 'biostat', label: 'Biostatistics', text: 'biostatistics, biostatistician', match: /biostat/i },
+  { key: 'real-world', label: 'Real-world data', text: 'real-world data, real world data, rwd', match: /real[- ]world|\brwd\b/i },
+  { key: 'digital-health', label: 'Digital health', text: 'digital health', match: /digital health/i },
+  { key: 'medtech', label: 'Medtech / device R&D', text: 'medtech, medical device r&d, device development', match: /medtech|device (?:r&d|development)/i },
+  { key: 'bioinf-pipe', label: 'Bioinformatics pipelines', text: 'bioinformatics pipeline, ngs, sequencing analysis', match: /bioinformatic|\bngs\b|sequencing/i },
 ]
 
 const EMPLOYMENT_TYPES = [
@@ -75,7 +79,6 @@ const EMPLOYMENT_TYPES = [
 ] as const
 
 const COMPANY_SIZES = [
-  'No preference',
   'Startup (<50)',
   'Small (50–200)',
   'Medium (200–1,000)',
@@ -119,11 +122,11 @@ export function ProfileCard() {
   const [form, setForm] = useState<ProfileForm>(EMPTY)
   const [employmentTypes, setEmploymentTypes] = useState<Set<string>>(new Set())
   const [employmentExtra, setEmploymentExtra] = useState('')
-  const [companySize, setCompanySize] = useState<string>('No preference')
+  const [companySizes, setCompanySizes] = useState<Set<string>>(new Set())
+  const [companyExtra, setCompanyExtra] = useState('')
   const [workAuth, setWorkAuth] = useState<string>('No preference')
   const [salaryPreset, setSalaryPreset] = useState<string>('No preference')
   const [salaryCustom, setSalaryCustom] = useState('')
-  const [locPresets, setLocPresets] = useState<Set<string>>(new Set())
   const [rolePresets, setRolePresets] = useState<Set<string>>(new Set())
   const [email, setEmail] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -164,7 +167,23 @@ export function ProfileCard() {
         setEmploymentExtra(
           storedTypes.filter((t) => !EMPLOYMENT_TYPES.some((o) => norm(t).includes(norm(o)) || norm(o).includes(norm(t)))).join(', '),
         )
-        setCompanySize(profile.company_size_pref || 'No preference')
+        // Company sizes: canonical options → checkboxes; anything else
+        // (e.g. legacy "small to medium") is preserved as custom text.
+        const storedSizes = (profile.company_size_pref ?? '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+        const sizeMatched = new Set(
+          COMPANY_SIZES.filter((o) =>
+            storedSizes.some((t) => norm(t) === norm(o) || norm(o).includes(norm(t))),
+          ),
+        )
+        setCompanySizes(new Set(sizeMatched))
+        setCompanyExtra(
+          storedSizes
+            .filter((t) => !COMPANY_SIZES.some((o) => norm(t) === norm(o) || norm(o).includes(norm(t))))
+            .join(', '),
+        )
         setWorkAuth(profile.work_authorization || 'No preference')
         const sal = profile.salary_expectation ?? ''
         if ((SALARY_PRESETS as readonly string[]).includes(sal)) {
@@ -173,7 +192,6 @@ export function ProfileCard() {
           setSalaryPreset('Custom…')
           setSalaryCustom(sal)
         }
-        setLocPresets(presetKeys(LOCATION_PRESETS, profile.target_locations))
         setRolePresets(presetKeys(ROLE_PRESETS, profile.role_domains))
       })
       .catch((err: unknown) =>
@@ -198,12 +216,10 @@ export function ProfileCard() {
         ...EMPLOYMENT_TYPES.filter((o) => employmentTypes.has(o)),
         ...employmentExtra.split(',').map((t) => t.trim()).filter(Boolean),
       ]
-      const locations = [
-        ...presetAdditions(LOCATION_PRESETS, locPresets, form.target_locations),
-        form.target_locations,
+      const companySizesAll = [
+        ...COMPANY_SIZES.filter((o) => companySizes.has(o)),
+        ...companyExtra.split(',').map((t) => t.trim()).filter(Boolean),
       ]
-        .filter(Boolean)
-        .join('; ')
       const roles = [
         ...presetAdditions(ROLE_PRESETS, rolePresets, form.role_domains),
         form.role_domains,
@@ -211,9 +227,9 @@ export function ProfileCard() {
         .filter(Boolean)
         .join(', ')
       const profile = await api.saveProfile({
-        target_locations: locations || null,
+        target_locations: form.target_locations || null,
         role_domains: roles || null,
-        company_size_pref: companySize === 'No preference' ? null : companySize,
+        company_size_pref: companySizesAll.length ? companySizesAll.join(', ') : null,
         employment_types: employment.length ? employment.join(', ') : null,
         notes: form.notes || null,
         full_name: form.full_name || null,
@@ -257,7 +273,6 @@ export function ProfileCard() {
 
           <Section title="Targeting">
             <div className="grid gap-3 md:grid-cols-3">
-              <SelectInput label="Company size" value={companySize} onChange={setCompanySize} options={companySizeOptions(companySize)} />
               <SelectInput
                 label="Salary floor"
                 value={salaryPreset}
@@ -288,32 +303,31 @@ export function ProfileCard() {
               onChange={setEmploymentExtra}
               placeholder="comma-separated, e.g. seasonal"
             />
+            <CheckGroup
+              legend="Company size"
+              options={COMPANY_SIZES}
+              selected={companySizes}
+              onToggle={toggle(companySizes, setCompanySizes)}
+              columns={3}
+            />
+            <TextField
+              label="Other company sizes"
+              value={companyExtra}
+              onChange={setCompanyExtra}
+              placeholder="comma-separated, e.g. boutique consulting"
+            />
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                 Locations
               </p>
-              <p className="mt-0.5 text-xs text-neutral-500">
-                Presets cover common targets; add anything else below.
+              <p className="mt-0.5 mb-2 text-xs text-neutral-500">
+                Pick a work modality, then the states (and cities for
+                hybrid/in-person) you want. Custom text covers anything else.
               </p>
-              <CheckGroup
-                options={LOCATION_PRESETS.map((p) => p.label)}
-                selected={new Set(
-                  LOCATION_PRESETS.filter((p) => locPresets.has(p.key)).map((p) => p.label),
-                )}
-                onToggle={(label) => {
-                  const p = LOCATION_PRESETS.find((x) => x.label === label)
-                  if (p) toggle(locPresets, setLocPresets)(p.key)
-                }}
-                columns={3}
+              <LocationTargets
+                value={form.target_locations}
+                onChange={set('target_locations')}
               />
-              <div className="mt-2">
-                <TextField
-                  label="Custom locations"
-                  value={form.target_locations}
-                  onChange={set('target_locations')}
-                  placeholder="e.g. Denver, CO; Remote - Canada"
-                />
-              </div>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
@@ -366,13 +380,6 @@ export function ProfileCard() {
       )}
     </div>
   )
-}
-
-/** Keep a stored custom value selectable instead of silently dropping it. */
-function companySizeOptions(current: string): string[] {
-  return current && !(COMPANY_SIZES as readonly string[]).includes(current)
-    ? [...COMPANY_SIZES, current]
-    : [...COMPANY_SIZES]
 }
 
 function workAuthOptions(current: string): string[] {
