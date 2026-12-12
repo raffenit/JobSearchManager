@@ -56,8 +56,10 @@ export const api = {
   deleteApplication: (id: number) =>
     request<void>(`/applications/${id}`, { method: 'DELETE' }),
   getApplication: (id: number) => request<Application>(`/applications/${id}`),
-  analyzeApplication: (id: number) =>
-    request<Application>(`/applications/${id}/analyze`, { method: 'POST' }),
+  analyzeApplication: (id: number, force = false) =>
+    request<Application>(`/applications/${id}/analyze${force ? '?force=true' : ''}`, {
+      method: 'POST',
+    }),
 
   listThreads: (opts?: {
     source?: MailSource

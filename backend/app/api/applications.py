@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlmodel import Session, select
 
@@ -14,6 +16,10 @@ from app.services.ai import llm_available
 from app.services.ai.analysis import analyze_application
 
 router = APIRouter(prefix="/applications", tags=["applications"])
+
+# Background analysis outlives any reasonable LLM call chain; older than
+# this, "running" means the task died without writing a result.
+_ANALYSIS_STALE_SECONDS = 15 * 60
 
 
 @router.get("", response_model=list[Application])
@@ -79,6 +85,7 @@ def update_application(
 def analyze_match(
     application_id: int,
     background_tasks: BackgroundTasks,
+    force: bool = False,
     session: Session = Depends(get_session),
 ) -> Application:
     """Kick off resume-match analysis in the background.
@@ -92,6 +99,19 @@ def analyze_match(
         raise HTTPException(status_code=404, detail="Application not found")
     if not llm_available():
         raise HTTPException(status_code=503, detail="no LLM provider configured")
+    # A "running" status older than the stale window means the background
+    # task died (e.g. container restart) — allow a fresh run instead of
+    # leaving the UI on a spinner forever.
+    existing = application.match_analysis or {}
+    if existing.get("status") == "running":
+        started = existing.get("started_at")
+        try:
+            age = (utcnow() - datetime.fromisoformat(str(started))).total_seconds()
+        except (TypeError, ValueError):
+            age = _ANALYSIS_STALE_SECONDS
+        if age < _ANALYSIS_STALE_SECONDS and not force:
+            session.refresh(application)
+            return application
     application.match_analysis = {"status": "running", "started_at": utcnow().isoformat()}
     session.add(application)
     session.commit()

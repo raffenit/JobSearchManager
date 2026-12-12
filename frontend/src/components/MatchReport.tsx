@@ -65,7 +65,9 @@ export function MatchReport({ app: initial, onClose, onChanged }: MatchReportPro
     notified.current = false
     setActionError(null)
     try {
-      setApp(await api.analyzeApplication(app.id))
+      // force bypasses the backend's fresh-running guard — a stuck "running"
+      // status (e.g. from a restart) must not block a manual retry.
+      setApp(await api.analyzeApplication(app.id, true))
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to start analysis')
     }
@@ -116,6 +118,12 @@ export function MatchReport({ app: initial, onClose, onChanged }: MatchReportPro
               <p className="text-xs text-neutral-500">
                 Local models can take a couple of minutes per pass.
               </p>
+              {polls >= MAX_POLLS && (
+                <p className="text-xs text-amber-400">
+                  This is taking longer than expected — the analysis may have
+                  been interrupted. You can re-run it below.
+                </p>
+              )}
             </div>
           )}
 
@@ -209,7 +217,7 @@ export function MatchReport({ app: initial, onClose, onChanged }: MatchReportPro
           </div>
           <button
             onClick={() => void rerun()}
-            disabled={analysis?.status === 'running'}
+            disabled={analysis?.status === 'running' && polls < MAX_POLLS}
             className="rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-medium hover:bg-sky-500 disabled:opacity-50"
           >
             {analysis?.status === 'done' ? 'Re-run analysis' : 'Run analysis'}

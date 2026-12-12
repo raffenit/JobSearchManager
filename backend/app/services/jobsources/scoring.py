@@ -60,7 +60,9 @@ def significant_terms(text: str | None) -> set[str]:
 # match_score values (core-text extraction, resume cleaning, similarity
 # formula, score scaling). /score only recomputes listings whose
 # score_version differs unless force=true.
-SCORE_VERSION = 1
+# v2: resume side now goes through clean_resume_text (contact/header/
+# date/org stripping) before embedding or keyword scoring.
+SCORE_VERSION = 2
 
 
 def corpus_df(descriptions: list[str | None]) -> dict[str, int]:

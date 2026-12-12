@@ -64,10 +64,48 @@ def _job_description(session: Session, app: Application) -> tuple[str | None, st
         ).first()
     if listing is not None and listing.description:
         return listing.description[:_MAX_DESC_CHARS], "listing"
+    # Email-created applications have no URL — borrow the description from
+    # a discovered listing for the same role at the same company.
+    listing = _fuzzy_match_listing(session, app)
+    if listing is not None and listing.description:
+        if not app.url and listing.url:
+            app.url = listing.url
+        return listing.description[:_MAX_DESC_CHARS], "listing-match"
     fetched = fetch_posting_text(app.url)
     if fetched:
         return fetched[:_MAX_DESC_CHARS], "fetch"
     return None, "none"
+
+
+def _token_set(text: str | None) -> set[str]:
+    return {
+        t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) >= 4
+    }
+
+
+def _fuzzy_match_listing(session: Session, app: Application) -> JobListing | None:
+    """Best JobListing for an application by company+role token overlap.
+
+    Requires a company-token hit plus role-token overlap (all tokens for
+    short roles, ≥2 otherwise) so a same-company different-role listing
+    can't supply the wrong description.
+    """
+    company_tokens = _token_set(app.company)
+    role_tokens = _token_set(app.role)
+    if not company_tokens or not role_tokens:
+        return None
+    need = 1 if len(role_tokens) <= 2 else 2
+    best: JobListing | None = None
+    best_score = 0
+    for listing in session.exec(
+        select(JobListing).where(JobListing.description.is_not(None))
+    ).all():
+        if not _token_set(listing.company) & company_tokens:
+            continue
+        score = len(_token_set(listing.title) & role_tokens)
+        if score > best_score:
+            best, best_score = listing, score
+    return best if best_score >= need else None
 
 
 def _set_status(app: Application, payload: dict[str, Any]) -> None:
