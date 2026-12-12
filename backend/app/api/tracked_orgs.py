@@ -14,6 +14,7 @@ from app.services.gmail import sync as gmail_sync
 from app.services.gmail import tokens
 from app.services.gmail.linking import org_sender_domains
 from app.services.gmail.rules import normalize_domain
+from app.services.jobsources.discover import discover_careers_url
 from app.services.jobsources.registry import detect_adapter
 
 log = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ def _validate_careers_url(url: str | None) -> str | None:
             detail=(
                 "unsupported careers platform — supported: ADP MyJobs "
                 "(myjobs.adp.com), Workday (*.myworkdayjobs.com), Greenhouse, "
-                "Lever, Ashby, SmartRecruiters"
+                "Lever, Ashby, SmartRecruiters, Rippling (ats.rippling.com)"
             ),
         )
     return url
@@ -120,6 +121,25 @@ def update_tracked_org(
     session.commit()
     session.refresh(org)
     return org
+
+
+@router.post("/{org_id}/discover-careers")
+def discover_org_careers(org_id: int, session: Session = Depends(get_session)) -> dict:
+    """Fingerprint the org's website for a supported ATS board.
+
+    Returns a suggestion only — the caller applies it via PATCH so a
+    wrong guess never silently rewrites careers_url.
+    """
+    org = session.get(TrackedOrg, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="Tracked org not found")
+    result = discover_careers_url(org.domain)
+    return {
+        "careers_url": result.careers_url,
+        "platform": result.platform,
+        "adapter": result.adapter,
+        "pages_checked": len(result.checked),
+    }
 
 
 @router.delete("/{org_id}", status_code=204)

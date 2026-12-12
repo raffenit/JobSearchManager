@@ -10,6 +10,7 @@ from app.services.jobsources.ashby import ADAPTER as ASHBY
 from app.services.jobsources.greenhouse import ADAPTER as GREENHOUSE
 from app.services.jobsources.lever import ADAPTER as LEVER
 from app.services.jobsources.registry import detect_adapter
+from app.services.jobsources.rippling import ADAPTER as RIPPLING
 from app.services.jobsources.smartrecruiters import ADAPTER as SMARTRECRUITERS
 from app.services.jobsources.workday import ADAPTER as WORKDAY
 
@@ -51,6 +52,7 @@ class TestDetectAdapter:
         assert (
             detect_adapter("https://myjobs.adp.com/ecsfederal/cx/job-listing") is ADP
         )
+        assert detect_adapter("https://ats.rippling.com/acme") is RIPPLING
 
     def test_unknown_and_non_http(self) -> None:
         assert detect_adapter("https://acme.com/careers") is None
@@ -273,6 +275,56 @@ class TestAdpAdapter:
     def test_match_rejects_non_site_paths(self) -> None:
         assert ADP.match("https://myjobs.adp.com/public/staffing/v1/x") is False
         assert ADP.match("https://example.com/ecsfederal/cx/job-listing") is False
+
+
+class TestRipplingAdapter:
+    def test_fetch_normalizes_postings(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "GET",
+                    "https://api.rippling.com/platform/api/ats/v1/board/acme/jobs",
+                ): [
+                    {
+                        "uuid": "u1",
+                        "name": "AI Engineer",
+                        "url": "https://ats.rippling.com/acme/jobs/u1",
+                        "workLocation": {"label": "Remote (United States)"},
+                        "createdOn": "2026-09-19T10:12:44.161000-07:00",
+                    }
+                ]
+            }
+        )
+        postings = RIPPLING.fetch("https://ats.rippling.com/acme", client=client)
+        assert len(postings) == 1
+        p = postings[0]
+        assert p.external_id == "u1"
+        assert p.title == "AI Engineer"
+        assert p.location == "Remote (United States)"
+        assert p.posted_at is not None
+
+    def test_describe_joins_company_and_role(self) -> None:
+        client = FakeClient(
+            {
+                (
+                    "GET",
+                    "https://api.rippling.com/platform/api/ats/v1/board/acme/jobs/u1",
+                ): {
+                    "description": {
+                        "company": "<p>About us</p>",
+                        "role": "<p>Do things</p>",
+                    }
+                }
+            }
+        )
+        from app.services.jobsources.base import JobPosting
+
+        text = RIPPLING.describe(
+            "https://ats.rippling.com/acme",
+            JobPosting(external_id="u1", title="T", url="https://x"),
+            client=client,
+        )
+        assert "About us" in text and "Do things" in text
 
 
 class TestPoller:

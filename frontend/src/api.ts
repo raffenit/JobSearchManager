@@ -121,6 +121,11 @@ export const api = {
     request<TrackedOrg>(`/tracked-orgs/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteTrackedOrg: (id: number) =>
     request<void>(`/tracked-orgs/${id}`, { method: 'DELETE' }),
+  discoverOrgCareers: (id: number) =>
+    request<{ careers_url: string | null; platform: string | null; adapter: string | null; pages_checked: number }>(
+      `/tracked-orgs/${id}/discover-careers`,
+      { method: 'POST' },
+    ),
 
   listListings: (opts?: { status?: ListingStatus; source?: string; q?: string }) => {
     const params = new URLSearchParams()

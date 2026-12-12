@@ -7,6 +7,7 @@ from app.services.jobsources.ashby import ADAPTER as ASHBY
 from app.services.jobsources.base import CareerAdapter
 from app.services.jobsources.greenhouse import ADAPTER as GREENHOUSE
 from app.services.jobsources.lever import ADAPTER as LEVER
+from app.services.jobsources.rippling import ADAPTER as RIPPLING
 from app.services.jobsources.smartrecruiters import ADAPTER as SMARTRECRUITERS
 from app.services.jobsources.workday import ADAPTER as WORKDAY
 
@@ -17,6 +18,7 @@ ADAPTERS: list[CareerAdapter] = [
     LEVER,
     ASHBY,
     SMARTRECRUITERS,
+    RIPPLING,
 ]
 
 

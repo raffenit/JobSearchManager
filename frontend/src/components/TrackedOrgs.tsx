@@ -6,7 +6,17 @@ interface TrackedOrgsProps {
   onChanged: () => Promise<void>
 }
 
-function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
+function OrgRow({
+  org,
+  onRemove,
+  onDiscover,
+  discovering,
+}: {
+  org: TrackedOrg
+  onRemove: () => void
+  onDiscover: () => void
+  discovering: boolean
+}) {
   return (
     <li className="flex flex-wrap items-center gap-2 text-sm">
       <span className="font-medium">{org.name}</span>
@@ -33,6 +43,16 @@ function OrgRow({ org, onRemove }: { org: TrackedOrg; onRemove: () => void }) {
           {org.domain_aliases.split(',').filter(Boolean).length === 1 ? '' : 'es'}
         </span>
       )}
+      {!org.careers_url && (
+        <button
+          onClick={onDiscover}
+          disabled={discovering}
+          className="rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-sky-400 disabled:opacity-50"
+          title="Scan the company website for a supported job board"
+        >
+          {discovering ? 'finding…' : 'find careers'}
+        </button>
+      )}
       <button
         onClick={onRemove}
         className="ml-auto rounded px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-red-400"
@@ -52,6 +72,7 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
   const [aliases, setAliases] = useState('')
   const [isStaffing, setIsStaffing] = useState(false)
   const [pending, setPending] = useState(false)
+  const [discoveringId, setDiscoveringId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -95,6 +116,30 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
       setError(err instanceof Error ? err.message : 'Failed to add org')
     } finally {
       setPending(false)
+    }
+  }
+
+  const discover = async (org: TrackedOrg) => {
+    setDiscoveringId(org.id)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await api.discoverOrgCareers(org.id)
+      if (result.careers_url) {
+        await api.updateTrackedOrg(org.id, { careers_url: result.careers_url })
+        setNotice(`Found ${result.platform} board for ${org.name} — careers URL saved`)
+        await load()
+      } else if (result.platform) {
+        setNotice(
+          `${org.name} uses ${result.platform} — no adapter support yet`,
+        )
+      } else {
+        setNotice(`No supported job board found for ${org.name}`)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Discovery failed')
+    } finally {
+      setDiscoveringId(null)
     }
   }
 
@@ -142,7 +187,13 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
                       </p>
                       <ul className="flex flex-col gap-1">
                         {items.map((org) => (
-                          <OrgRow key={org.id} org={org} onRemove={() => void remove(org)} />
+                          <OrgRow
+                            key={org.id}
+                            org={org}
+                            discovering={discoveringId === org.id}
+                            onDiscover={() => void discover(org)}
+                            onRemove={() => void remove(org)}
+                          />
                         ))}
                       </ul>
                     </div>
@@ -173,7 +224,7 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
             <input
               value={careersUrl}
               onChange={(e) => setCareersUrl(e.target.value)}
-              placeholder="careers URL (optional — Workday/Greenhouse/Lever/Ashby/SmartRecruiters)"
+              placeholder="careers URL (optional — or use “find careers”)"
               className="w-72 rounded-md bg-neutral-900 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-sky-500"
             />
             <label className="flex items-center gap-1.5 text-xs text-neutral-400">
