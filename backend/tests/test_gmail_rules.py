@@ -372,6 +372,24 @@ class TestMailKind:
         # Human-looking sender, no clear signal → outreach (scrutinized).
         assert _kind("jane@staffing.co", "Following up on your background") == "outreach"
 
+    def test_opportunity_digest_is_outreach_not_update(self) -> None:
+        # ATS nurture platforms send "we found opportunities" alerts —
+        # these are leads, not application-status updates.
+        assert (
+            _kind(
+                "REI Careers <rei@nurture.icims.com>",
+                "New Job Opportunities at REI Careers!",
+                "Great news! We found open opportunities that match your "
+                "REI job search criteria.",
+            )
+            == "outreach"
+        )
+        # Plain job-alert counts stay updates.
+        assert (
+            _kind("jobalerts-noreply@linkedin.com", "5 jobs in Dallas")
+            == "update"
+        )
+
 
 class TestRiskFlags:
     def test_payment_and_sensitive_info_flags(self) -> None:

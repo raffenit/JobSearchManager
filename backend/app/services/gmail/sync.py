@@ -33,8 +33,10 @@ from app.services.gmail.client import (
     parse_message,
 )
 from app.services.gmail.linking import (
+    apply_stage_signal,
     ensure_application,
     match_staffing_org,
+    message_text,
     org_sender_domains,
     suggest_application,
 )
@@ -180,13 +182,22 @@ def _upsert_thread(
         and classify_sender(parsed.sender) == MailSource.OTHER
         and kind != "research"
     )
-    if score < JOB_SCORE_THRESHOLD and not borderline and kind != "research":
-        stats.skipped_unrelated += 1
-        return
 
     thread = session.exec(
         select(Thread).where(Thread.provider_thread_id == provider_thread_id)
     ).first()
+
+    # The score gate only applies to NEW threads — an already-stored thread
+    # stays updatable even when its latest message scores low (short replies,
+    # stage-change notices), and linked threads still get stage signals.
+    if (
+        thread is None
+        and score < JOB_SCORE_THRESHOLD
+        and not borderline
+        and kind != "research"
+    ):
+        stats.skipped_unrelated += 1
+        return
 
     if thread is None:
         thread = Thread(
@@ -250,6 +261,16 @@ def _upsert_thread(
                 if app is not None:
                     thread.application_id = app.id
                     stats.linked += 1
+
+    # Stage signals ("we are not moving forward", interview invites) apply
+    # to any inbound mail on a linked thread — not just confirmations.
+    if parsed.direction == "inbound" and thread.application_id is not None:
+        linked_app = next(
+            (a for a in applications if a.id == thread.application_id),
+            None,
+        )
+        if linked_app is not None:
+            apply_stage_signal(linked_app, message_text(parsed))
 
 
 def _upsert_messages(

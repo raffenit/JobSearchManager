@@ -65,8 +65,10 @@ _CONFIRMATION_RE = re.compile(
 
 _REJECTION_RE = re.compile(
     r"unfortunately|not (?:be )?moving forward|other candidates|"
-    r"will not be moving|regret to inform|not selected|"
-    r"decided (?:not|to move)|no longer (?:be )?(?:considering|moving)",
+    r"will not be moving|regret to inform|regrettably|not selected|"
+    r"decided (?:not|to move)|no longer (?:be )?(?:considering|moving)|"
+    r"no longer being considered|must inform you that your application|"
+    r"application is no longer",
     re.IGNORECASE,
 )
 
@@ -79,6 +81,12 @@ _INTERVIEW_RE = re.compile(
 # "interest in the X position", "applying for X at Y", "application for X at Y"
 _ROLE_PATTERNS = (
     re.compile(r"interest in (?:the )?(.+?)\s+position\b", re.IGNORECASE),
+    # "applying for the role of X - R-2026-48912" — dash/req-id terminates.
+    re.compile(
+        r"applying for (?:the )?(?:role|position|job) of (.+?)"
+        r"(?:\s*[-–—|]|[.,;\n]|$)",
+        re.IGNORECASE,
+    ),
     re.compile(
         r"applying for (?:the )?(.+?)(?:\s+position)?\s+at\b", re.IGNORECASE
     ),
@@ -86,6 +94,22 @@ _ROLE_PATTERNS = (
         r"application for (?:the )?(.+?)(?:\s+position)?(?:\s+at\b|[.,;])",
         re.IGNORECASE,
     ),
+)
+
+# Subject-only role patterns — the combined subject+snippet text is too
+# noisy for these, so they run against the bare subject.
+_SUBJECT_ROLE_RES = (
+    # "Application Received for Principal Engineer Device Design"
+    re.compile(
+        r"(?:application|confirmation)\s+(?:received|confirmation)\s+for\s+(.+)$",
+        re.IGNORECASE,
+    ),
+)
+
+# Trailing requisition/id noise stripped from extracted roles.
+_REQ_ID_RE = re.compile(
+    r"\s*[-–—|]\s*(?:req(?:uisition)?|r|job|requisition)[\s#:.~-]*[A-Z0-9][A-Z0-9-]*\s*$",
+    re.IGNORECASE,
 )
 
 # "position at X", "role at X" — X ends at punctuation, "and", "for", a
@@ -108,6 +132,53 @@ _GENERIC_SUBJECT_RE = re.compile(
     re.IGNORECASE,
 )
 
+
+def message_text(parsed: ParsedMessage) -> str:
+    """Subject + snippet + body head — confirmation phrasing often lives
+    only in the body ("Update on your application" subjects)."""
+    return (
+        f"{parsed.subject or ''} {parsed.snippet or ''} "
+        f"{(parsed.body_text or '')[:3000]}"
+    )
+
+
+def detect_stage_signal(text: str) -> ApplicationStage | None:
+    """Stage implied by inbound mail content, or None."""
+    if _REJECTION_RE.search(text):
+        return ApplicationStage.REJECTED
+    if _INTERVIEW_RE.search(text):
+        return ApplicationStage.INTERVIEW
+    return None
+
+
+# Stages an interview invite may advance from — never move backwards or
+# resurrect terminal stages.
+_INTERVIEW_ADVANCE_FROM = {
+    ApplicationStage.SAVED,
+    ApplicationStage.APPLIED,
+    ApplicationStage.ACTIVE,
+    ApplicationStage.SCREEN,
+}
+
+
+def apply_stage_signal(app: Application, text: str) -> bool:
+    """Advance ``app.stage`` when inbound mail carries a clear signal.
+
+    Rejection is trusted from any non-terminal stage (including OFFER —
+    rescinded offers happen). Interview invites only move forward from
+    early stages. Returns True when the stage changed.
+    """
+    signal = detect_stage_signal(text)
+    if signal == ApplicationStage.REJECTED:
+        if app.stage in (ApplicationStage.REJECTED, ApplicationStage.WITHDRAWN):
+            return False
+        app.stage = ApplicationStage.REJECTED
+        return True
+    if signal == ApplicationStage.INTERVIEW and app.stage in _INTERVIEW_ADVANCE_FROM:
+        app.stage = ApplicationStage.INTERVIEW
+        return True
+    return False
+
 _COMPANY_STOPWORDS = {"our company", "the company", "a company", "your company"}
 
 # Captures like "interest in this position" yield filler, not a title.
@@ -125,6 +196,7 @@ def _clean_field(value: str, limit: int = 120) -> str:
 
 def _usable_role(value: str) -> str | None:
     role = _clean_field(re.sub(r"^(?:the|a|an)\s+", "", value, flags=re.I))
+    role = _REQ_ID_RE.sub("", role).strip(" -–—|,.;:")
     if len(role) < 3:
         return None
     first = role.lower().split()[0]
@@ -154,10 +226,17 @@ def _extract_role(subject: str, snippet: str) -> str | None:
             role = _usable_role(match.group(1))
             if role:
                 return role
+    # Subject-only patterns handle ATS subjects the body patterns miss.
+    subj = _clean_field(re.sub(r"-\d+\s*$", "", subject))
+    for pattern in _SUBJECT_ROLE_RES:
+        match = pattern.search(subj)
+        if match:
+            role = _usable_role(match.group(1))
+            if role:
+                return role
     # Subject fallback: "Innovations Engineer - Radiology Associates"
     # splits into role/company; a bare title subject works too, but generic
     # subjects ("Application Confirmation") are skipped.
-    subj = _clean_field(re.sub(r"-\d+\s*$", "", subject))
     if not subj or _GENERIC_SUBJECT_RE.search(subj):
         return None
     for sep in (" - ", " – ", " | "):
@@ -193,6 +272,56 @@ def _subject_company(subject: str) -> str | None:
     return None
 
 
+# ATS/vendor words stripped from sender display names — "Alcon Workday"
+# and "Abbott Talent Acquisition" both reduce to the employer.
+_ATS_NAME_RE = re.compile(
+    r"\b(?:workday|talent\s+acquisition(?:\s+team)?|talent\s+team|"
+    r"recruiting(?:\s+team)?|greenhouse|lever\b|ashby|smartrecruiters?|"
+    r"icims|taleo|successfactors?|ultipro|dayforce|clearcompany|jobvite|"
+    r"bamboohr|workable|recruitee|teamtailor|personio|avature|phenom|"
+    r"eightfold|brassring|kenexa|adp\b|paylocity|paycom|isolved|hireright|"
+    r"careers?|jobs?|hr\b|human resources|notifications?|alerts?|"
+    r"no-?reply|donotreply|apply|hiring|staffing|via)\b",
+    re.IGNORECASE,
+)
+_ATS_LEADING_RE = re.compile(
+    r"^(?:careers?|jobs?|hiring|talent|recruiting|hr)\s+(?:at|@|from)\s+",
+    re.IGNORECASE,
+)
+_DISPLAY_TRAILING_RE = re.compile(
+    r"\b(?:inc|llc|ltd|corp(?:oration)?|company|co|group|holdings?|"
+    r"partners|associates|services?|solutions?|systems?|technologies|"
+    r"technology|labs?|laboratories|team|dept|department)\b\.?$",
+    re.IGNORECASE,
+)
+
+
+def _display_company(from_header: str) -> str | None:
+    """Employer name from the sender's display name.
+
+    ATS mail often comes from a shared vendor domain (alcon@myworkday.com)
+    where only the display name identifies the employer. Last-resort
+    signal — text extraction is more precise when it works.
+    """
+    name = from_header.split("<", 1)[0].strip().strip('"').strip()
+    if not name or "@" in name:
+        return None
+    name = _ATS_LEADING_RE.sub("", name)
+    # Strip ATS/vendor tokens and trailing corporate suffixes, repeatedly.
+    for _ in range(3):
+        prev = name
+        name = _ATS_NAME_RE.sub(" ", name)
+        name = _DISPLAY_TRAILING_RE.sub("", name).strip(" -–—,.")
+        if name == prev:
+            break
+    name = re.sub(r"\s+", " ", name).strip(" -–—,.")
+    if len(name) < 3 or not re.search(r"[a-zA-Z]", name):
+        return None
+    if _ATS_NAME_RE.fullmatch(name):
+        return None
+    return name
+
+
 def _sender_tracked_org(
     from_header: str, tracked_orgs: list[TrackedOrg]
 ) -> TrackedOrg | None:
@@ -211,19 +340,53 @@ def _sender_tracked_org(
     return matches[0] if len(matches) == 1 else None
 
 
+# Tokens too generic to identify a company on their own — used for
+# token-overlap matching so "UT Southwestern" still finds
+# "University of Texas Southwestern Medical Center".
+_COMPANY_GENERIC_TOKENS = {
+    "of", "the", "and", "for", "inc", "llc", "ltd", "corp", "corporation",
+    "company", "co", "group", "holdings", "partners", "associates",
+    "services", "service", "solutions", "systems", "system", "technologies",
+    "technology", "labs", "laboratories", "team", "careers", "jobs", "hr",
+    "talent", "recruiting", "recruitment", "acquisition", "staffing",
+    "global", "international", "north", "south", "east", "west", "new",
+    "san", "los", "fort", "saint", "medical", "medicine", "health",
+    "healthcare", "center", "centre", "university", "college", "institute",
+}
+
+
+def _company_tokens(name: str) -> set[str]:
+    return {
+        t
+        for t in _norm_text(name).split()
+        if len(t) >= 4 and t not in _COMPANY_GENERIC_TOKENS
+    }
+
+
 def _company_candidates(company: str, applications: list[Application]) -> list[Application]:
     norm = normalize_company_name(company)
-    if len(norm) < 4:
+    if len(norm) >= 4:
+        exact = [
+            app
+            for app in applications
+            if _norm_text(app.company)
+            and (
+                norm == _norm_text(app.company)
+                or norm in _norm_text(app.company)
+                or _norm_text(app.company) in norm
+            )
+        ]
+        if exact:
+            return exact
+    # Token overlap catches abbreviations ("UT Southwestern" vs the full
+    # university name) that substring matching misses.
+    tokens = _company_tokens(company)
+    if not tokens:
         return []
     return [
         app
         for app in applications
-        if _norm_text(app.company)
-        and (
-            norm == _norm_text(app.company)
-            or norm in _norm_text(app.company)
-            or _norm_text(app.company) in norm
-        )
+        if _company_tokens(app.company) & tokens
     ]
 
 
@@ -240,13 +403,7 @@ def ensure_application(
     """
     if parsed.direction != "inbound":
         return None
-    # Confirmation phrasing often lives only in the body ("Update on your
-    # application" subjects) — search the head of it along with
-    # subject+snippet for both detection and field extraction.
-    extract_text = (
-        f"{parsed.subject or ''} {parsed.snippet or ''} "
-        f"{(parsed.body_text or '')[:3000]}"
-    )
+    extract_text = message_text(parsed)
     if not _CONFIRMATION_RE.search(extract_text):
         return None
 
@@ -258,31 +415,32 @@ def ensure_application(
             parsed.subject or ""
         )
     if company is None:
+        # ATS vendor domains (myworkday.com etc.) hide the employer — the
+        # sender's display name ("Alcon Workday") is the remaining signal.
+        company = _display_company(parsed.sender)
+    if company is None:
         return None  # no employer signal — don't create "Unknown" apps
 
     candidates = _company_candidates(company, applications)
     role_matches = [a for a in candidates if role and _role_match(a.role, role)]
     if len(role_matches) == 1:
+        apply_stage_signal(role_matches[0], extract_text)
         return role_matches[0]
     if role_matches:
         return None  # ambiguous duplicates — don't guess
     if candidates and role is None and len(candidates) == 1:
+        apply_stage_signal(candidates[0], extract_text)
         return candidates[0]
     if candidates and role is None:
         return None
-
-    if _REJECTION_RE.search(extract_text):
-        stage = ApplicationStage.REJECTED
-    elif _INTERVIEW_RE.search(extract_text):
-        stage = ApplicationStage.INTERVIEW
-    else:
-        stage = ApplicationStage.APPLIED
 
     app = Application(
         company=company,
         role=role or "Application",
         source=JobSource.DIRECT,
-        stage=stage,
+        stage=(
+            detect_stage_signal(extract_text) or ApplicationStage.APPLIED
+        ),
     )
     session.add(app)
     session.flush()

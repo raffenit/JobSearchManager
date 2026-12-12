@@ -160,7 +160,16 @@ _OUTREACH_SUBJECT_RE = re.compile(
     r"remote |flexible )?(?:role|position|opportunity|gig)|"
     r"quick question|love your|pleased to (?:introduce|share|connect)|"
     r"introduce you to|contract (?:role|position|opportunity|work)|"
-    r"freelance (?:role|opportunity|project|work)",
+    r"freelance (?:role|opportunity|project|work)|"
+    # Opportunity digests/alerts are top-of-funnel leads, not status
+    # updates — "New Job Opportunities matching your criteria" belongs
+    # in outreach even when an ATS nurture platform sends it.
+    r"new (?:job |career |employment )?opportunities?|"
+    r"opportunities? (?:that )?match(?:ing|es)?|"
+    r"(?:jobs?|roles?|positions?) (?:that )?match(?:ing|es)? (?:your|the)|"
+    r"(?:jobs?|roles?|positions?) matching (?:your|the) (?:search )?"
+    r"(?:criteria|preferences|profile)|"
+    r"job search criteria",
     re.IGNORECASE,
 )
 

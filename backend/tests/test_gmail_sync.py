@@ -8,6 +8,8 @@ from sqlmodel import Session, select
 from app.models import (
     Application,
     ApplicationKind,
+    ApplicationStage,
+    JobSource,
     MailSource,
     Message,
     SyncState,
@@ -395,6 +397,80 @@ def test_sync_confirmation_rejection_sets_stage(session: Session) -> None:
     assert app is not None
     assert app.stage.value == "rejected"
     assert app.company == "Acme Labs"
+
+
+def test_sync_rejection_updates_existing_application(session: Session) -> None:
+    """A rejection notice that arrives after the app exists must move the
+    stage — confirmation mail links to the existing app but previously
+    never re-evaluated stage."""
+    app = Application(
+        company="University of Texas Southwestern Medical Center",
+        role="Research Scientist, Biomedical Optics, Levi Lab",
+        source=JobSource.DIRECT,
+        stage=ApplicationStage.APPLIED,
+    )
+    session.add(app)
+    session.add(TrackedOrg(name="UT Southwestern", domain="utsouthwestern.edu"))
+    session.commit()
+
+    thread = _thread(
+        "ts",
+        _gmail_message(
+            "ms", "ts",
+            "UT Southwestern Talent Acquisition <TalentAcquisition@utsouthwestern.edu>",
+            "Research Scientist, Biomedical Optics, Levi Lab",
+            "Hello Rachael, Thank you for your interest in the Research "
+            "Scientist, Biomedical Optics, Levi Lab position at UT "
+            "Southwestern Medical Center and for taking the time to apply. "
+            "After careful consideration, we are not moving forward with "
+            "your candidacy.",
+        ),
+    )
+    client = FakeGmailClient(["ms"], {"ts": thread})
+    run_sync(session, client=client)
+
+    session.refresh(app)
+    assert app.stage == ApplicationStage.REJECTED
+
+
+def test_sync_workday_ats_vendor_domain_creates_application(session: Session) -> None:
+    """ATS mail from a shared vendor domain (alcon@myworkday.com) resolves
+    the employer from the sender display name, extracts the role from
+    'applying for the role of X', and a later rejection thread flips the
+    stage to rejected."""
+    confirm = _thread(
+        "ta",
+        _gmail_message(
+            "ma", "ta", "Alcon Workday <alcon@myworkday.com>",
+            "Application Received for Principal Engineer Device Design",
+            "Dear Rachael Hudson, Thank you for applying for the role of "
+            "Principal Engineer Device Design - R-2026-48912. We are "
+            "currently processing your application and will be in contact "
+            "with you in due course.",
+        ),
+    )
+    reject = _thread(
+        "tb",
+        _gmail_message(
+            "mb", "tb", "Alcon Workday <alcon@myworkday.com>",
+            "Update on Your Job Application",
+            "Dear Rachael, Thank you for your interest in the Principal "
+            "Engineer Device Design position. Regrettably, we must inform "
+            "you that your application is no longer being considered for "
+            "this position.",
+        ),
+    )
+    client = FakeGmailClient(["ma", "mb"], {"ta": confirm, "tb": reject})
+    run_sync(session, client=client)
+
+    apps = session.exec(select(Application)).all()
+    assert len(apps) == 1
+    app = apps[0]
+    assert app.company == "Alcon"
+    assert app.role == "Principal Engineer Device Design"
+    assert app.stage == ApplicationStage.REJECTED
+    threads = session.exec(select(Thread)).all()
+    assert all(t.application_id == app.id for t in threads)
 
 
 def test_sync_non_confirmation_does_not_create_application(session: Session) -> None:
