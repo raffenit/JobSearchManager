@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from hypothesis import given, settings, strategies as st
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app.models import Application, MailSource, Thread
+from app.models import Application, ApplicationKind, MailSource, Thread, TrackedOrg
 from app.services.gmail.client import parse_message
 from app.services.gmail.rules import JOB_SCORE_THRESHOLD, classify_sender, job_score
 from app.services.gmail.sync import run_sync
@@ -246,3 +246,34 @@ class TestGmailMultiApplicationProperties:
 
             assert len(apps) == 1
             assert thread.application_id == existing_id
+
+    def test_staffing_confirmation_routes_to_staffing_entry(self) -> None:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(engine)
+
+        with Session(engine) as session:
+            session.add(
+                TrackedOrg(
+                    name="Kelly Services",
+                    domain="kellyservices.com",
+                    is_staffing=True,
+                )
+            )
+            session.commit()
+
+            msg = _raw_message(
+                "m2",
+                "t2",
+                "Recruiter <recruiter@kellyservices.com>",
+                "Application Received for Lab Technician",
+                "Thank you for applying for the Lab Technician position.",
+            )
+            client = _FakeClient("t2", {"id": "t2", "messages": [msg]})
+            run_sync(session, client=client)
+
+            apps = list(session.exec(select(Application)).all())
+            thread = session.exec(select(Thread)).one()
+
+            assert len(apps) == 1
+            assert apps[0].kind == ApplicationKind.STAFFING
+            assert thread.application_id == apps[0].id

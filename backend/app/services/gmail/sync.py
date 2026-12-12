@@ -238,11 +238,13 @@ def _upsert_thread(
     _upsert_messages(session, thread.id, thread_data.get("messages", []), own_email, stats)
 
     if thread.application_id is None:
-        # Confirmation mail ("we received your application") is checked first
-        # so a second role at an already-tracked company creates its own
-        # Application instead of being swallowed by company-only linking.
-        app = ensure_application(
-            session, parsed, applications, tracked_orgs
+        # Tracked staffing agencies stay on their staffing entry rather than
+        # auto-creating regular DIRECT job applications on confirmation mail.
+        staffing_org = match_staffing_org(parsed.sender, staffing_orgs)
+        app = (
+            None
+            if staffing_org is not None
+            else ensure_application(session, parsed, applications, tracked_orgs)
         )
         if app is not None:
             thread.application_id = app.id
@@ -254,13 +256,11 @@ def _upsert_thread(
             if linked_id is not None:
                 thread.application_id = linked_id
                 stats.linked += 1
-            else:
-                org = match_staffing_org(parsed.sender, staffing_orgs)
-                if org is not None:
-                    thread.application_id = _ensure_staffing_application(
-                        session, org
-                    )
-                    stats.linked += 1
+            elif staffing_org is not None:
+                thread.application_id = _ensure_staffing_application(
+                    session, staffing_org
+                )
+                stats.linked += 1
 
     # Stage signals ("we are not moving forward", interview invites) apply
     # to any inbound mail on a linked thread — not just confirmations.
