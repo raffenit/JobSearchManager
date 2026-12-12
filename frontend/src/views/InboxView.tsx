@@ -23,6 +23,7 @@ export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
   const [connecting, setConnecting] = useState(false)
   const [unlinkedOnly, setUnlinkedOnly] = useState(false)
   const [reviewOnly, setReviewOnly] = useState(false)
+  const [activeKind, setActiveKind] = useState<MailKind>('update')
 
   // Header "Review (N)" button bumps reviewSignal — jump straight into
   // the pending-review queue.
@@ -134,39 +135,68 @@ export function InboxView({ reviewSignal = 0 }: { reviewSignal?: number }) {
       )}
 
       {(() => {
-        const sections: { kind: MailKind; title: string; hint: string }[] = [
+        const kinds: { kind: MailKind; title: string; hint: string }[] = [
           { kind: 'outreach', title: 'Recruiter outreach', hint: 'people reaching out directly' },
           { kind: 'update', title: 'Job updates', hint: 'automated notifications' },
           { kind: 'research', title: 'Paid research', hint: 'user studies — not jobs' },
         ]
-        return sections.map(({ kind, title, hint }) => {
-          const items = threads.filter((t) => t.mail_kind === kind)
-          if (items.length === 0) return null
-          return (
-            <section key={kind} className="flex flex-col gap-2">
-              <h3 className="flex items-baseline gap-2 text-sm font-medium text-neutral-300">
-                {title}
-                <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
-                  {items.length}
-                </span>
-                <span className="text-xs font-normal text-neutral-500">{hint}</span>
-              </h3>
-              <ul className="flex flex-col gap-2">
-                {items.map((thread) => (
-                  <ThreadRow
-                    key={thread.id}
-                    thread={thread}
-                    applications={applications}
-                    onLink={(appId) => void linkThread(thread.id, appId)}
-                    onReview={(verdict, reason, blockDomain) =>
-                      reviewThread(thread.id, verdict, reason, blockDomain)
-                    }
-                  />
-                ))}
-              </ul>
-            </section>
-          )
-        })
+        const renderRows = (list: Thread[]) => (
+          <ul className="flex flex-col gap-2">
+            {list.map((thread) => (
+              <ThreadRow
+                key={thread.id}
+                thread={thread}
+                applications={applications}
+                onLink={(appId) => void linkThread(thread.id, appId)}
+                onReview={(verdict, reason, blockDomain) =>
+                  reviewThread(thread.id, verdict, reason, blockDomain)
+                }
+              />
+            ))}
+          </ul>
+        )
+        // Review queue is a single flat list — the lane tabs would just
+        // fragment an already-small set.
+        if (reviewOnly) return threads.length > 0 ? renderRows(threads) : null
+        const counts = new Map(
+          kinds.map((k) => [k.kind, threads.filter((t) => t.mail_kind === k.kind).length])
+        )
+        const active =
+          kinds.find((k) => k.kind === activeKind && (counts.get(k.kind) ?? 0) > 0) ??
+          kinds.find((k) => (counts.get(k.kind) ?? 0) > 0)
+        if (!active) return null
+        return (
+          <>
+            <div className="flex gap-1 border-b border-neutral-800">
+              {kinds.map((k) => {
+                const n = counts.get(k.kind) ?? 0
+                const isActive = active.kind === k.kind
+                return (
+                  <button
+                    key={k.kind}
+                    onClick={() => setActiveKind(k.kind)}
+                    className={`flex items-center gap-1.5 rounded-t-lg px-3 py-1.5 text-sm transition-colors ${
+                      isActive
+                        ? 'bg-neutral-800/60 text-neutral-100'
+                        : 'text-neutral-400 hover:bg-neutral-800/30 hover:text-neutral-200'
+                    }`}
+                  >
+                    {k.title}
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-xs ${
+                        isActive ? 'bg-sky-950 text-sky-300' : 'bg-neutral-800 text-neutral-500'
+                      }`}
+                    >
+                      {n}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-xs text-neutral-500">{active.hint}</p>
+            {renderRows(threads.filter((t) => t.mail_kind === active.kind))}
+          </>
+        )
       })()}
     </div>
   )

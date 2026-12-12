@@ -344,3 +344,99 @@ def test_sync_links_staffing_org_threads_to_staffing_pipeline(
         select(Thread).where(Thread.provider_thread_id == "te")
     ).one()
     assert employer_thread.application_id is None
+
+
+def test_sync_confirmation_email_creates_application(session: Session) -> None:
+    """An application-confirmation email with no matching app creates a JOB
+    pipeline entry and links the thread — applications started outside the
+    tracker still get tracked."""
+    thread = _thread(
+        "tc",
+        _gmail_message(
+            "mc", "tc",
+            "RADNTX HR <radntx.hr.dept@msg.clrco.com>",
+            "Application received",
+            "Dear Rachael, Thank you for your interest in the Innovations "
+            "Engineer position at Radiology Associates of North Texas and "
+            "for taking the time to submit your application. We have "
+            "successfully received it.",
+        ),
+    )
+    client = FakeGmailClient(["mc"], {"tc": thread})
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 1
+    assert stats.linked == 1
+    stored = session.exec(select(Thread)).one()
+    app = session.get(Application, stored.application_id)
+    assert app is not None
+    assert app.kind == ApplicationKind.JOB
+    assert app.stage.value == "applied"
+    assert app.company == "Radiology Associates of North Texas"
+    assert app.role == "Innovations Engineer"
+
+
+def test_sync_confirmation_rejection_sets_stage(session: Session) -> None:
+    thread = _thread(
+        "tr",
+        _gmail_message(
+            "mr", "tr", "talent@acme.example", "Update on your application",
+            "Thank you for your interest in the Data Scientist position at "
+            "Acme Labs. Unfortunately, we will not be moving forward with "
+            "your application.",
+        ),
+    )
+    client = FakeGmailClient(["mr"], {"tr": thread})
+    run_sync(session, client=client)
+
+    stored = session.exec(select(Thread)).one()
+    app = session.get(Application, stored.application_id)
+    assert app is not None
+    assert app.stage.value == "rejected"
+    assert app.company == "Acme Labs"
+
+
+def test_sync_non_confirmation_does_not_create_application(session: Session) -> None:
+    """Job-adjacent mail that isn't a confirmation stays unlinked."""
+    thread = _thread(
+        "tn",
+        _gmail_message(
+            "mn", "tn", "recruiter@gmail.com",
+            "Software Engineer opportunity",
+            "Saw your profile, would love to chat about a role.",
+        ),
+    )
+    client = FakeGmailClient(["mn"], {"tn": thread})
+    run_sync(session, client=client)
+
+    stored = session.exec(select(Thread)).one()
+    assert stored.application_id is None
+    assert session.exec(select(Application)).all() == []
+
+
+def test_sync_confirmation_dedupes_existing_application(session: Session) -> None:
+    """A second confirmation for the same role links the existing app
+    instead of creating a duplicate."""
+    app = Application(
+        company="Radiology Associates of North Texas",
+        role="Innovations Engineer",
+    )
+    session.add(app)
+    session.commit()
+
+    thread = _thread(
+        "td",
+        _gmail_message(
+            "md", "td", "hr@radntx.example", "Application received",
+            "Thank you for applying for the Innovations Engineer position "
+            "at Radiology Associates of North Texas.",
+        ),
+    )
+    client = FakeGmailClient(["md"], {"td": thread})
+    stats = run_sync(session, client=client)
+
+    assert stats.linked == 1
+    assert len(session.exec(select(Application)).all()) == 1
+    stored = session.exec(select(Thread)).one()
+    assert stored.application_id == app.id

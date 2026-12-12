@@ -33,6 +33,7 @@ from app.services.gmail.client import (
     parse_message,
 )
 from app.services.gmail.linking import (
+    ensure_application,
     match_staffing_org,
     org_sender_domains,
     suggest_application,
@@ -147,6 +148,7 @@ def _upsert_thread(
     blocked_domains: set[str],
     blocked_emails: set[str],
     staffing_orgs: list[TrackedOrg],
+    tracked_orgs: list[TrackedOrg],
     stats: SyncStats,
 ) -> None:
     provider_thread_id = thread_data.get("id", "")
@@ -238,6 +240,16 @@ def _upsert_thread(
                     session, org
                 )
                 stats.linked += 1
+            else:
+                # Confirmation mail ("we received your application") creates
+                # the pipeline entry itself — applications started outside
+                # the tracker still get tracked.
+                app = ensure_application(
+                    session, parsed, applications, tracked_orgs
+                )
+                if app is not None:
+                    thread.application_id = app.id
+                    stats.linked += 1
 
 
 def _upsert_messages(
@@ -364,7 +376,8 @@ def run_sync(
                 continue
             _upsert_thread(
                 session, thread_data, applications, own_email, watched_domains,
-                blocked_domains, blocked_emails, staffing_orgs, stats,
+                blocked_domains, blocked_emails, staffing_orgs, tracked_orgs,
+                stats,
             )
             # Commit in batches so a mid-sync failure doesn't roll back hours
             # of ingested threads (dedup makes re-processing cheap).
