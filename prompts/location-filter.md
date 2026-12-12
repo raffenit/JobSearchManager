@@ -1,3 +1,5 @@
+# Location filter
+
 You are filtering job postings by location for a job seeker.
 
 The seeker's target locations are:
