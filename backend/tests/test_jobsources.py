@@ -1,9 +1,11 @@
 """Job-source adapter + poller tests with a fake HTTP client — no network."""
 
+import pytest
 from sqlmodel import Session, select
 
 from app.models import JobListing, TrackedOrg
 from app.services.jobsources import poller
+from app.services.jobsources.adp import ADAPTER as ADP
 from app.services.jobsources.ashby import ADAPTER as ASHBY
 from app.services.jobsources.greenhouse import ADAPTER as GREENHOUSE
 from app.services.jobsources.lever import ADAPTER as LEVER
@@ -46,6 +48,9 @@ class TestDetectAdapter:
         assert detect_adapter("https://jobs.lever.co/acme") is LEVER
         assert detect_adapter("https://jobs.ashbyhq.com/acme") is ASHBY
         assert detect_adapter("https://jobs.smartrecruiters.com/acme") is SMARTRECRUITERS
+        assert (
+            detect_adapter("https://myjobs.adp.com/ecsfederal/cx/job-listing") is ADP
+        )
 
     def test_unknown_and_non_http(self) -> None:
         assert detect_adapter("https://acme.com/careers") is None
@@ -196,6 +201,78 @@ class TestAshbyAndSmartRecruiters:
         )
         assert postings[0].title == "Nurse"
         assert postings[0].location == "Dallas, US"
+
+
+class TestAdpAdapter:
+    _CAREER_SITE = (
+        "GET",
+        "https://myjobs.adp.com/public/staffing/v1/career-site/ecsfederal",
+    )
+    _SEARCH = (
+        "GET",
+        "https://my.adp.com/myadp_prefix/mycareer/public/staffing/v1/"
+        "job-requisitions/apply-custom-filters",
+    )
+
+    def _client(self, jobs: list[dict]) -> FakeClient:
+        return FakeClient(
+            {
+                self._CAREER_SITE: {"myJobsToken": "tok123", "orgoid": "ORG"},
+                self._SEARCH: {"count": len(jobs), "jobRequisitions": jobs},
+            }
+        )
+
+    def test_fetch_normalizes_postings(self) -> None:
+        client = self._client(
+            [
+                {
+                    "reqId": "5001",
+                    "jobTitle": "Systems Engineer",
+                    "publishedJobTitle": "Sr Systems Engineer",
+                    "type": "Normal",
+                    "workLevelCode": "Full-time",
+                    "jobDescription": "<p>Build <b>systems</b>.</p>",
+                    "jobQualifications": "<ul><li>5 yrs</li></ul>",
+                    "requisitionLocations": [
+                        {
+                            "primaryIndicator": True,
+                            "address": {
+                                "cityName": "Fairfax",
+                                "countrySubdivisionLevel1": {
+                                    "longName": "Virginia"
+                                },
+                                "country": {"longName": "United States"},
+                            },
+                        }
+                    ],
+                }
+            ]
+        )
+        postings = ADP.fetch(
+            "https://myjobs.adp.com/ecsfederal/cx/job-listing?rb=CareerSite",
+            client=client,
+        )
+        assert len(postings) == 1
+        p = postings[0]
+        assert p.external_id == "5001"
+        assert p.title == "Sr Systems Engineer"
+        assert p.url == (
+            "https://myjobs.adp.com/ecsfederal/cx/job-details?reqId=5001"
+        )
+        assert p.location == "Fairfax, Virginia, United States"
+        assert "Build systems." in p.description
+        assert "5 yrs" in p.description
+
+    def test_fetch_missing_token_raises(self) -> None:
+        client = FakeClient(
+            {self._CAREER_SITE: {"orgoid": "ORG"}, self._SEARCH: {"count": 0}}
+        )
+        with pytest.raises(RuntimeError, match="myJobsToken"):
+            ADP.fetch("https://myjobs.adp.com/ecsfederal", client=client)
+
+    def test_match_rejects_non_site_paths(self) -> None:
+        assert ADP.match("https://myjobs.adp.com/public/staffing/v1/x") is False
+        assert ADP.match("https://example.com/ecsfederal/cx/job-listing") is False
 
 
 class TestPoller:

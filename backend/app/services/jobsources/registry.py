@@ -2,6 +2,7 @@
 
 from urllib.parse import urlparse
 
+from app.services.jobsources.adp import ADAPTER as ADP
 from app.services.jobsources.ashby import ADAPTER as ASHBY
 from app.services.jobsources.base import CareerAdapter
 from app.services.jobsources.greenhouse import ADAPTER as GREENHOUSE
@@ -10,6 +11,7 @@ from app.services.jobsources.smartrecruiters import ADAPTER as SMARTRECRUITERS
 from app.services.jobsources.workday import ADAPTER as WORKDAY
 
 ADAPTERS: list[CareerAdapter] = [
+    ADP,
     WORKDAY,
     GREENHOUSE,
     LEVER,

@@ -47,8 +47,9 @@ def _validate_careers_url(url: str | None) -> str | None:
         raise HTTPException(
             status_code=422,
             detail=(
-                "unsupported careers platform — supported: Workday "
-                "(*.myworkdayjobs.com), Greenhouse, Lever, Ashby, SmartRecruiters"
+                "unsupported careers platform — supported: ADP MyJobs "
+                "(myjobs.adp.com), Workday (*.myworkdayjobs.com), Greenhouse, "
+                "Lever, Ashby, SmartRecruiters"
             ),
         )
     return url
