@@ -1,6 +1,13 @@
 """Role/domain keyword filter tests."""
 
-from app.services.jobsources.role import parse_role_keywords, role_match
+from hypothesis import given, strategies as st
+
+from app.services.jobsources.role import (
+    is_excluded_title,
+    parse_excluded_keywords,
+    parse_role_keywords,
+    role_match,
+)
 
 KEYWORDS = (
     "medical device development, medical informatics, medical image analysis, "
@@ -82,4 +89,43 @@ class TestTitleWordNoise:
         assert role_match("Lab Systems Engineer", rf) is True
         assert role_match("Senior Project Manager, Diagnostic Products", rf) is True
         assert role_match("Sr. Laboratory Director, Early Detection", rf) is True
+
+
+class TestExcludedKeywords:
+    def test_exact_and_inflected_matches(self) -> None:
+        excluded = parse_excluded_keywords("intern, sales, nurse, call center, rn")
+        assert is_excluded_title("Software Engineering Intern", excluded) is True
+        assert is_excluded_title("Summer Interns - Lab", excluded) is True
+        assert is_excluded_title("Enterprise Sales Representative", excluded) is True
+        assert is_excluded_title("Registered Nurses (RN)", excluded) is True
+        assert is_excluded_title("Call Center Supervisor", excluded) is True
+
+    def test_does_not_overmatch_unrelated_prefixes(self) -> None:
+        excluded = parse_excluded_keywords("intern, rn, sale")
+        assert is_excluded_title("Internal Systems Engineer", excluded) is False
+        assert is_excluded_title("Machine Learning Scientist", excluded) is False
+        assert is_excluded_title("Salesforce Developer", excluded) is False
+
+    def test_symbol_and_short_language_tokens(self) -> None:
+        excluded = parse_excluded_keywords("C++ Engineer, C#")
+        assert is_excluded_title("Senior C++ Engineer", excluded) is True
+        assert is_excluded_title("Senior Software Engineer", excluded) is False
+        assert is_excluded_title("Backend C# Developer", excluded) is True
+        assert is_excluded_title("Backend Python Developer", excluded) is False
+
+    @given(title=st.text(min_size=0, max_size=80))
+    def test_empty_blacklist_never_excludes(self, title: str) -> None:
+        assert is_excluded_title(title, parse_excluded_keywords(None)) is False
+        assert is_excluded_title(title, parse_excluded_keywords("  , ; \n ")) is False
+
+    @given(
+        kw=st.sampled_from(["intern", "sales", "nurse", "clearance", "technician", "pharmacist"]),
+        prefix=st.sampled_from(["", "Senior ", "Lead ", "Staff "]),
+        suffix=st.sampled_from(["", " - Remote", " (Dallas)", " II"]),
+    )
+    def test_blacklisted_word_in_title_always_excluded(
+        self, kw: str, prefix: str, suffix: str
+    ) -> None:
+        excluded = parse_excluded_keywords(kw.upper())
+        assert is_excluded_title(f"{prefix}{kw}{suffix}", excluded) is True
 

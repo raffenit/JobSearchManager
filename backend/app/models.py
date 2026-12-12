@@ -207,6 +207,7 @@ class UserProfile(SQLModel, table=True):
     email: str = Field(unique=True, index=True)
     target_locations: Optional[str] = None  # e.g. "DFW / North Texas"
     role_domains: Optional[str] = None  # e.g. "medical device, med informatics"
+    excluded_keywords: Optional[str] = None  # comma-separated title blacklist
     company_size_pref: Optional[str] = None  # e.g. "small to medium"
     employment_types: Optional[str] = None  # e.g. "contract, part-time, full-time"
     notes: Optional[str] = None
@@ -318,6 +319,7 @@ class TrackedOrgCreate(SQLModel):
 
 class TrackedOrgUpdate(SQLModel):
     name: Optional[str] = None
+    domain: Optional[str] = None
     domain_aliases: Optional[str] = None
     careers_url: Optional[str] = None
     is_staffing: Optional[bool] = None
@@ -348,6 +350,7 @@ class ProfileRead(SQLModel):
     email: str
     target_locations: Optional[str]
     role_domains: Optional[str]
+    excluded_keywords: Optional[str]
     company_size_pref: Optional[str]
     employment_types: Optional[str]
     notes: Optional[str]
@@ -366,6 +369,7 @@ class ProfileUpdate(SQLModel):
     email: Optional[str] = None
     target_locations: Optional[str] = None
     role_domains: Optional[str] = None
+    excluded_keywords: Optional[str] = None
     company_size_pref: Optional[str] = None
     employment_types: Optional[str] = None
     notes: Optional[str] = None

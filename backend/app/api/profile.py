@@ -9,6 +9,8 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import (
+    JobListing,
+    ListingStatus,
     LLMProviderEntry,
     LLMSettingsRead,
     LLMSettingsUpdate,
@@ -19,6 +21,7 @@ from app.models import (
     utcnow,
 )
 from app.services.gmail import tokens
+from app.services.jobsources.role import is_excluded_title, parse_excluded_keywords
 from app.services.resume import extract_resume_text
 
 router = APIRouter(prefix="/profile", tags=["profile"])
@@ -70,6 +73,16 @@ def upsert_profile(
     data = payload.model_dump(exclude_unset=True, exclude={"email"})
     for field, value in data.items():
         setattr(profile, field, value)
+    if "excluded_keywords" in data:
+        excluded_kw = parse_excluded_keywords(profile.excluded_keywords)
+        if excluded_kw:
+            new_listings = session.exec(
+                select(JobListing).where(JobListing.status == ListingStatus.NEW)
+            ).all()
+            for listing in new_listings:
+                if is_excluded_title(listing.title, excluded_kw):
+                    listing.status = ListingStatus.FILTERED
+                    session.add(listing)
     profile.updated_at = utcnow()
     session.commit()
     session.refresh(profile)

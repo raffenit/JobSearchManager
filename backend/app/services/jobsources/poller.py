@@ -21,7 +21,12 @@ from app.services.jobsources.location import (
     parse_target_locations,
 )
 from app.services.jobsources.location_llm import llm_location_filter
-from app.services.jobsources.role import parse_role_keywords, role_match
+from app.services.jobsources.role import (
+    is_excluded_title,
+    parse_excluded_keywords,
+    parse_role_keywords,
+    role_match,
+)
 from app.services.jobsources.role_llm import llm_role_filter
 from app.services.jobsources.registry import detect_adapter
 from app.services.jobsources.salary import extract_salary
@@ -248,13 +253,18 @@ def poll_org(session: Session, org: TrackedOrg, client: httpx.Client | None = No
     df = corpus_df(list(descriptions))
     resume_vec = _embed_or_none(resume_text) if resume_text else None
 
-    # Deterministic geo + role filters first; rejects get one batched LLM
-    # second opinion each to rescue what the rules can't parse.
+    # Deterministic blacklist + geo + role filters first; blacklisted titles
+    # are hard-dropped and never sent to the LLM second opinion.
+    excluded_kw = parse_excluded_keywords(
+        profile.excluded_keywords if profile else None
+    )
     role_kw = parse_role_keywords(profile.role_domains if profile else None)
     accepted: list[JobPosting] = []
     borderline_loc: list[JobPosting] = []
     borderline_role: list[JobPosting] = []
     for posting in postings:
+        if is_excluded_title(posting.title, excluded_kw):
+            continue
         if not location_ok(posting.location, geo):
             if posting.location and not is_remote_location(posting.location):
                 borderline_loc.append(posting)

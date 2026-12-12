@@ -19,6 +19,7 @@ _DOMAIN_SOURCES: dict[str, MailSource] = {
     "greenhouse.io": MailSource.ATS,
     "lever.co": MailSource.ATS,
     "myworkdayjobs.com": MailSource.ATS,
+    "myworkday.com": MailSource.ATS,
     "workday.com": MailSource.ATS,
     "ashbyhq.com": MailSource.ATS,
     "smartrecruiters.com": MailSource.ATS,
@@ -32,6 +33,24 @@ _DOMAIN_SOURCES: dict[str, MailSource] = {
     "successfactors.com": MailSource.ATS,
     "gem.com": MailSource.ATS,
     "rippling.com": MailSource.ATS,
+    "peopleadmin.com": MailSource.ATS,
+    "pageuppeople.com": MailSource.ATS,
+    "taleo.net": MailSource.ATS,
+    "oraclecloud.com": MailSource.ATS,
+    "ultipro.com": MailSource.ATS,
+    "dayforce.com": MailSource.ATS,
+    "interfolio.com": MailSource.ATS,
+    "neogov.com": MailSource.ATS,
+    "governmentjobs.com": MailSource.ATS,
+    "paylocity.com": MailSource.ATS,
+    "paycomonline.net": MailSource.ATS,
+    "brassring.com": MailSource.ATS,
+    "avature.net": MailSource.ATS,
+    "phenompeople.com": MailSource.ATS,
+    "eightfold.ai": MailSource.ATS,
+    "applytojob.com": MailSource.ATS,
+    "clearcompany.com": MailSource.ATS,
+    "isolvedhire.com": MailSource.ATS,
 }
 
 # NOTE: bare "offer" is deliberately absent — promo subjects ("exclusive
@@ -250,6 +269,23 @@ def _domain_matches(domain: str, watched: Container[str]) -> bool:
     return any(domain == w or domain.endswith(f".{w}") for w in watched)
 
 
+# Explicit application-confirmation subjects — never penalize these for
+# bulk headers or benign words like "receipt" ("Application Receipt").
+_CONFIRMATION_SUBJECT_RE = re.compile(
+    r"application (?:received|confirmation|receipt|has been received|"
+    r"was received|submitted)|"
+    r"thank(?:s| you) for (?:your )?(?:application|applying)|"
+    r"(?:received|receipt of) your application",
+    re.IGNORECASE,
+)
+
+
+def _is_negative_subject(subject: str) -> bool:
+    if _CONFIRMATION_SUBJECT_RE.search(subject):
+        return False
+    return bool(_NEGATIVE_SUBJECT_RE.search(subject))
+
+
 def job_score(
     from_header: str,
     subject: str,
@@ -273,7 +309,7 @@ def job_score(
         # Watched orgs get a passing score — except lifecycle/marketing
         # subjects, which are drip campaigns, not correspondence. Drop them
         # outright rather than letting them land in the review queue.
-        if _NEGATIVE_SUBJECT_RE.search(subject):
+        if _is_negative_subject(subject):
             return 0
         return JOB_SCORE_THRESHOLD + 2
     else:
@@ -314,12 +350,17 @@ def job_score(
         if _NEGATIVE_SUBJECT_PREFIX_RE.search(subject) and source == MailSource.OTHER:
             score = min(score, JOB_SCORE_THRESHOLD - 1)
         # Bulk penalty only applies to unclassified senders — ATS/board mail
-        # legitimately carries List-Unsubscribe and must not be penalized for it.
-        if is_bulk and source == MailSource.OTHER:
+        # and explicit application confirmations legitimately carry
+        # List-Unsubscribe or bulk precedence and must not be dropped for it.
+        if (
+            is_bulk
+            and source == MailSource.OTHER
+            and not _CONFIRMATION_SUBJECT_RE.search(subject)
+        ):
             score -= _BULK_PENALTY
     # Lifecycle/marketing subject patterns penalize unclassified and
     # ATS/board senders alike.
-    if _NEGATIVE_SUBJECT_RE.search(subject):
+    if _is_negative_subject(subject):
         score -= _NEGATIVE_SUBJECT_PENALTY
     return score
 

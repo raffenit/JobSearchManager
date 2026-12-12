@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { CheckGroup, Section, SelectInput, TextField } from './profile-fields'
+import {
+  CheckGroup,
+  CollapsibleDrawer,
+  Section,
+  SelectInput,
+  TextField,
+} from './profile-fields'
 import { LocationTargets } from './location-targets'
 
 interface ProfileForm {
   target_locations: string
   role_domains: string
+  excluded_keywords: string
   notes: string
   full_name: string
   phone: string
@@ -16,6 +23,7 @@ interface ProfileForm {
 const EMPTY: ProfileForm = {
   target_locations: '',
   role_domains: '',
+  excluded_keywords: '',
   notes: '',
   full_name: '',
   phone: '',
@@ -146,6 +154,7 @@ export function ProfileCard() {
         setForm({
           target_locations: profile.target_locations ?? '',
           role_domains: profile.role_domains ?? '',
+          excluded_keywords: profile.excluded_keywords ?? '',
           notes: profile.notes ?? '',
           full_name: profile.full_name ?? '',
           phone: profile.phone ?? '',
@@ -229,6 +238,7 @@ export function ProfileCard() {
       const profile = await api.saveProfile({
         target_locations: form.target_locations || null,
         role_domains: roles || null,
+        excluded_keywords: form.excluded_keywords || null,
         company_size_pref: companySizesAll.length ? companySizesAll.join(', ') : null,
         employment_types: employment.length ? employment.join(', ') : null,
         notes: form.notes || null,
@@ -248,6 +258,22 @@ export function ProfileCard() {
       setSaving(false)
     }
   }
+
+  const selectedEmployment = [
+    ...EMPLOYMENT_TYPES.filter((o) => employmentTypes.has(o)),
+    ...employmentExtra.split(',').map((t) => t.trim()).filter(Boolean),
+  ]
+  const selectedCompanySizes = [
+    ...COMPANY_SIZES.filter((o) => companySizes.has(o)),
+    ...companyExtra.split(',').map((t) => t.trim()).filter(Boolean),
+  ]
+  const selectedRoleLabels = [
+    ...ROLE_PRESETS.filter((p) => rolePresets.has(p.key)).map((p) => p.label),
+    ...form.role_domains
+      .split(',')
+      .map((t) => t.trim())
+      .filter((t) => t && !ROLE_PRESETS.some((p) => rolePresets.has(p.key) && p.match.test(t))),
+  ]
 
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
@@ -291,31 +317,41 @@ export function ProfileCard() {
                 />
               )}
             </div>
-            <CheckGroup
-              legend="Employment types"
-              options={EMPLOYMENT_TYPES}
-              selected={employmentTypes}
-              onToggle={toggle(employmentTypes, setEmploymentTypes)}
-            />
-            <TextField
-              label="Other employment types"
-              value={employmentExtra}
-              onChange={setEmploymentExtra}
-              placeholder="comma-separated, e.g. seasonal"
-            />
-            <CheckGroup
-              legend="Company size"
-              options={COMPANY_SIZES}
-              selected={companySizes}
-              onToggle={toggle(companySizes, setCompanySizes)}
-              columns={3}
-            />
-            <TextField
-              label="Other company sizes"
-              value={companyExtra}
-              onChange={setCompanyExtra}
-              placeholder="comma-separated, e.g. boutique consulting"
-            />
+            <CollapsibleDrawer
+              title="Employment types"
+              count={selectedEmployment.length}
+              summary={selectedEmployment.join(', ')}
+            >
+              <CheckGroup
+                options={EMPLOYMENT_TYPES}
+                selected={employmentTypes}
+                onToggle={toggle(employmentTypes, setEmploymentTypes)}
+              />
+              <TextField
+                label="Other employment types"
+                value={employmentExtra}
+                onChange={setEmploymentExtra}
+                placeholder="comma-separated, e.g. seasonal"
+              />
+            </CollapsibleDrawer>
+            <CollapsibleDrawer
+              title="Company size"
+              count={selectedCompanySizes.length}
+              summary={selectedCompanySizes.join(', ')}
+            >
+              <CheckGroup
+                options={COMPANY_SIZES}
+                selected={companySizes}
+                onToggle={toggle(companySizes, setCompanySizes)}
+                columns={3}
+              />
+              <TextField
+                label="Other company sizes"
+                value={companyExtra}
+                onChange={setCompanyExtra}
+                placeholder="comma-separated, e.g. boutique consulting"
+              />
+            </CollapsibleDrawer>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                 Locations
@@ -329,10 +365,11 @@ export function ProfileCard() {
                 onChange={set('target_locations')}
               />
             </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Role domains
-              </p>
+            <CollapsibleDrawer
+              title="Role domains"
+              count={selectedRoleLabels.length}
+              summary={selectedRoleLabels.join(', ')}
+            >
               <CheckGroup
                 options={ROLE_PRESETS.map((p) => p.label)}
                 selected={new Set(
@@ -344,15 +381,19 @@ export function ProfileCard() {
                 }}
                 columns={3}
               />
-              <div className="mt-2">
-                <TextField
-                  label="Custom keywords"
-                  value={form.role_domains}
-                  onChange={set('role_domains')}
-                  placeholder="comma-separated phrases the matcher should know"
-                />
-              </div>
-            </div>
+              <TextField
+                label="Custom keywords"
+                value={form.role_domains}
+                onChange={set('role_domains')}
+                placeholder="comma-separated phrases the matcher should know"
+              />
+            </CollapsibleDrawer>
+            <TextField
+              label="Keyword blacklist (exclude from discovery)"
+              value={form.excluded_keywords}
+              onChange={set('excluded_keywords')}
+              placeholder="comma-separated title keywords to skip, e.g. intern, sales, nurse, clearance"
+            />
           </Section>
 
           <Section title="Notes">

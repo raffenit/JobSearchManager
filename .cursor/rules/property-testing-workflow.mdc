@@ -1,0 +1,1 @@
+../../.agents/rules/property-testing-workflow.md
