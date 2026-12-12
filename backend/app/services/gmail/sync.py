@@ -178,7 +178,8 @@ def _upsert_thread(
     # stored in its own lane regardless of score — it never mixes with
     # job threads.
     borderline = (
-        0 < score < JOB_SCORE_THRESHOLD
+        parsed.direction == "inbound"
+        and 0 < score < JOB_SCORE_THRESHOLD
         and classify_sender(parsed.sender) == MailSource.OTHER
         and kind != "research"
     )

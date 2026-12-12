@@ -20,6 +20,19 @@ class TestClassifySender:
     def test_ats_domains_and_subdomains(self) -> None:
         assert classify_sender("no-reply@acme.greenhouse.io") == MailSource.ATS
         assert classify_sender("noreply@acme.wd5.myworkdayjobs.com") == MailSource.ATS
+        # Recruiting CRM used by ECS Federal — status/opportunity mail.
+        assert (
+            classify_sender("do-not-reply@candidatecare.com") == MailSource.ATS
+        )
+
+    def test_candidatecare_status_mail_passes_without_keywords(self) -> None:
+        # "Employment Update" has no job keyword — only the ATS domain
+        # keeps it out of the review queue.
+        assert is_job_related(
+            '"ECS Federal, LLC Career Opportunities" <do-not-reply@candidatecare.com>',
+            "Employment Update - ECS Federal, LLC",
+            "",
+        )
 
     def test_unknown_sender_is_other(self) -> None:
         assert classify_sender("friend@gmail.com") == MailSource.OTHER

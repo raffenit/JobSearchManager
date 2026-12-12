@@ -220,6 +220,29 @@ def test_sync_routes_borderline_to_review_and_drops_junk(session: Session) -> No
     assert stored.match_score > 0
 
 
+def test_sync_skips_low_score_outbound_mail(
+    session: Session, monkeypatch
+) -> None:
+    """Outbound mail from the user is never borderline-review material —
+    a low-scoring sent thread is skipped like other unrelated mail."""
+    monkeypatch.setattr(
+        "app.services.gmail.tokens.account_email", lambda: "me@example.com"
+    )
+    outbound = _gmail_message(
+        "mo", "to", "me@example.com", "Hello", "just saying hi"
+    )
+    outbound["snippet"] = "me@example.com: following up on your application"
+    thread = _thread("to", outbound)
+    client = FakeGmailClient([], {"to": thread})
+
+    stats = run_sync(session, client=client)
+
+    assert stats.threads_new == 0
+    assert stats.queued_for_review == 0
+    assert stats.skipped_unrelated == 1
+    assert session.exec(select(Thread)).all() == []
+
+
 def test_review_verdict_via_api(client) -> None:
     """PATCH review_verdict labels a pending thread and hides it from the
     default inbox; junk verdicts stay hidden, relevant ones reappear."""

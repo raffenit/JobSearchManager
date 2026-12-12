@@ -51,6 +51,9 @@ _DOMAIN_SOURCES: dict[str, MailSource] = {
     "applytojob.com": MailSource.ATS,
     "clearcompany.com": MailSource.ATS,
     "isolvedhire.com": MailSource.ATS,
+    # CandidateCare — recruiting CRM used by ECS Federal (ecs.jobs.net);
+    # sends application-status and opportunity mail on behalf of employers.
+    "candidatecare.com": MailSource.ATS,
 }
 
 # NOTE: bare "offer" is deliberately absent — promo subjects ("exclusive
