@@ -54,8 +54,8 @@ GMAIL_SOURCE = "gmail"
 
 # Bounded first-run / cursor-expiry query: recent mail that looks job-related.
 BOOTSTRAP_QUERY = (
-    "newer_than:180d {subject:application subject:interview subject:offer "
-    "from:indeed.com from:linkedin.com}"
+    "newer_than:180d {subject:application subject:applying subject:position "
+    "subject:interview subject:offer from:indeed.com from:linkedin.com}"
 )
 
 
@@ -238,28 +238,28 @@ def _upsert_thread(
     _upsert_messages(session, thread.id, thread_data.get("messages", []), own_email, stats)
 
     if thread.application_id is None:
-        linked_id = suggest_application(
-            parsed.sender, parsed.subject, parsed.snippet or "", applications
+        # Confirmation mail ("we received your application") is checked first
+        # so a second role at an already-tracked company creates its own
+        # Application instead of being swallowed by company-only linking.
+        app = ensure_application(
+            session, parsed, applications, tracked_orgs
         )
-        if linked_id is not None:
-            thread.application_id = linked_id
+        if app is not None:
+            thread.application_id = app.id
             stats.linked += 1
         else:
-            org = match_staffing_org(parsed.sender, staffing_orgs)
-            if org is not None:
-                thread.application_id = _ensure_staffing_application(
-                    session, org
-                )
+            linked_id = suggest_application(
+                parsed.sender, parsed.subject, parsed.snippet or "", applications
+            )
+            if linked_id is not None:
+                thread.application_id = linked_id
                 stats.linked += 1
             else:
-                # Confirmation mail ("we received your application") creates
-                # the pipeline entry itself — applications started outside
-                # the tracker still get tracked.
-                app = ensure_application(
-                    session, parsed, applications, tracked_orgs
-                )
-                if app is not None:
-                    thread.application_id = app.id
+                org = match_staffing_org(parsed.sender, staffing_orgs)
+                if org is not None:
+                    thread.application_id = _ensure_staffing_application(
+                        session, org
+                    )
                     stats.linked += 1
 
     # Stage signals ("we are not moving forward", interview invites) apply
