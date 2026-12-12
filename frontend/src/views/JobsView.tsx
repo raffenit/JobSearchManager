@@ -2,6 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { JobListing, ListingStatus } from '../types'
 import { SourceBadge } from '../components/badges'
+import {
+  CARD_CLASS,
+  LEVEL_LABELS,
+  LocationMeta,
+  SalaryStat,
+  ScoreStat,
+  timeAgo,
+} from '../components/jobcard'
 
 const STATUS_FILTERS: { id: ListingStatus | 'all'; label: string }[] = [
   { id: 'new', label: 'New' },
@@ -10,39 +18,6 @@ const STATUS_FILTERS: { id: ListingStatus | 'all'; label: string }[] = [
   { id: 'filtered', label: 'Filtered' },
   { id: 'all', label: 'All' },
 ]
-
-function timeAgo(iso: string): string {
-  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
-  return `${Math.floor(seconds / 86400)}d ago`
-}
-
-const LEVEL_LABELS: Record<string, string> = {
-  intern: 'Intern',
-  junior: 'Junior',
-  mid: 'Mid',
-  senior: 'Senior',
-  staff: 'Staff',
-  manager: 'Manager',
-  director: 'Director',
-  vp: 'VP',
-  c_level: 'C-Level',
-}
-
-function formatSalary(listing: JobListing): string | null {
-  if (listing.salary_min == null || listing.salary_max == null) return null
-  const fmt = (n: number) =>
-    n >= 10000 ? `$${Math.round(n / 1000)}k` : `$${n.toLocaleString()}`
-  return `${fmt(listing.salary_min)}–${fmt(listing.salary_max)}`
-}
-
-function scoreStyle(score: number | null): string {
-  if (score == null) return 'bg-neutral-800 text-neutral-400'
-  if (score >= 60) return 'bg-emerald-950 text-emerald-300'
-  if (score >= 55) return 'bg-amber-950 text-amber-300'
-  return 'bg-neutral-800 text-neutral-400'
-}
 
 export function JobsView() {
   const [listings, setListings] = useState<JobListing[]>([])
@@ -259,26 +234,13 @@ function ListingRow({
   onRestore: () => void
 }) {
   return (
-    <li className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
+    <li className={CARD_CLASS}>
       <div className="flex items-baseline gap-2">
         <span className="text-base font-semibold text-neutral-100">{listing.company}</span>
         <SourceBadge source={listing.source} subtle />
-        {listing.match_score != null && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs font-medium ${scoreStyle(listing.match_score)}`}
-            title="Semantic similarity of this posting's job content to your resume"
-          >
-            {listing.match_score}% match
-          </span>
-        )}
         {listing.seniority && (
           <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-400">
             {LEVEL_LABELS[listing.seniority] ?? listing.seniority}
-          </span>
-        )}
-        {formatSalary(listing) && (
-          <span className="rounded-full bg-emerald-950 px-2 py-0.5 text-xs font-medium text-emerald-300">
-            {formatSalary(listing)}
           </span>
         )}
         <span className="ml-auto text-xs text-neutral-500">seen {timeAgo(listing.last_seen_at)}</span>
@@ -287,14 +249,18 @@ function ListingRow({
         href={listing.url}
         target="_blank"
         rel="noreferrer"
-        className="mt-1 block text-sm text-sky-300 hover:text-sky-200"
+        className="mt-1 block text-sm font-medium text-sky-300 hover:text-sky-200"
       >
         {listing.title}
       </a>
-      <p className="text-xs text-neutral-400">
-        {listing.location ?? 'Location not listed'}
-        {listing.status !== 'new' ? ` — ${listing.status}` : ''}
-      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        {listing.match_score != null && <ScoreStat score={listing.match_score} />}
+        <SalaryStat listing={listing} />
+        <LocationMeta location={listing.location} />
+        {listing.status !== 'new' && (
+          <span className="text-xs text-neutral-500">— {listing.status}</span>
+        )}
+      </div>
 
       {listing.description && (
         <details className="mt-2">

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { api, type ApplicationInput } from '../api'
 import type { Application, ApplicationKind, ApplicationStage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, STAFFING_STAGE_ORDER } from '../components/badges'
+import { STAGE_LABELS, STAGE_ORDER, STAFFING_STAGE_ORDER, SourceBadge } from '../components/badges'
+import { CARD_CLASS, LocationMeta, timeAgo } from '../components/jobcard'
 import { MatchReport } from '../components/MatchReport'
 
 interface PipelineViewProps {
@@ -144,35 +145,45 @@ export function PipelineView({
               </header>
               <ul className="flex flex-col gap-2">
                 {items.map((app) => {
-                  // Staffing cards lead with the agency name — the role is
-                  // generic ("Staffing") and the stage column already says
-                  // where it is, so neither earns top billing.
+                  // Unified card chrome with Discover: company/agency leads,
+                  // role is the link line, location+work-mode in the meta row.
                   const isStaffing = app.kind === 'staffing'
-                  const title = isStaffing ? app.company : app.role
-                  const subtitle = isStaffing ? app.role : app.company
-                  const showSubtitle = !(isStaffing && app.role === 'Staffing')
+                  const roleLabel = isStaffing && app.role === 'Staffing' ? 'Agency engagement' : app.role
+                  const matchStatus = app.match_analysis?.status
                   return (
-                  <li key={app.id} className="rounded-lg border border-neutral-800 bg-neutral-950 p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        {app.url ? (
-                          <a
-                            href={app.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-sm font-medium text-sky-300 hover:text-sky-200"
-                          >
-                            {title} ↗
-                          </a>
-                        ) : (
-                          <p className="text-sm font-medium">{title}</p>
-                        )}
-                        {showSubtitle && (
-                          <p className="text-xs text-neutral-400">{subtitle}</p>
-                        )}
-                      </div>
+                  <li key={app.id} className={CARD_CLASS}>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-base font-semibold text-neutral-100">{app.company}</span>
+                      {isStaffing && (
+                        <span className="rounded-full bg-neutral-800 px-2 py-0.5 text-xs text-neutral-500">
+                          staffing
+                        </span>
+                      )}
+                      <SourceBadge source={app.source} subtle />
+                      <span className="ml-auto text-xs text-neutral-500">added {timeAgo(app.created_at)}</span>
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
+                    {app.url ? (
+                      <a
+                        href={app.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 block text-sm font-medium text-sky-300 hover:text-sky-200"
+                      >
+                        {roleLabel} ↗
+                      </a>
+                    ) : (
+                      <p className="mt-1 text-sm font-medium text-neutral-200">{roleLabel}</p>
+                    )}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                      <LocationMeta location={app.location} />
+                      {matchStatus === 'done' && (
+                        <span className="text-xs text-emerald-400">match report ready</span>
+                      )}
+                      {matchStatus === 'running' && (
+                        <span className="text-xs text-amber-400">analyzing…</span>
+                      )}
+                    </div>
+                    <div className="mt-3 flex items-center gap-2">
                       <select
                         value={app.stage}
                         disabled={pendingId === app.id}
@@ -185,10 +196,10 @@ export function PipelineView({
                       </select>
                       <button
                         onClick={() => void openMatch(app)}
-                        title={app.match_analysis?.status === 'done' ? 'View match analysis' : 'Run resume-match analysis'}
+                        title={matchStatus === 'done' ? 'View match analysis' : 'Run resume-match analysis'}
                         className="rounded-md px-2 py-1 text-xs text-sky-400 hover:bg-sky-950 disabled:opacity-50"
                       >
-                        Match
+                        {matchStatus === 'done' ? 'Report' : 'Match'}
                       </button>
                       <button
                         disabled={pendingId === app.id}
