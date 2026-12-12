@@ -46,3 +46,22 @@ describe('LocationTargets', () => {
     expect(within(remoteGroup).queryByLabelText('California')).not.toBeInTheDocument()
   })
 })
+
+describe('summarizeTargeting', () => {
+  it('summarizes tiers, custom text, and counts selections', async () => {
+    const { summarizeTargeting } = await import('./location-targets')
+    const { summary, count } = summarizeTargeting(
+      'Remote: US; TX\nHybrid: CO; Denver\nIn-Person: Austin\nOther note',
+    )
+    expect(summary).toContain('Remote: US, TX')
+    expect(summary).toContain('Hybrid: CO, Denver')
+    expect(summary).toContain('In-Person: Austin')
+    expect(summary).toContain('Custom')
+    expect(count).toBe(6)
+  })
+
+  it('returns empty summary for blank input', async () => {
+    const { summarizeTargeting } = await import('./location-targets')
+    expect(summarizeTargeting('')).toEqual({ summary: '', count: 0 })
+  })
+})

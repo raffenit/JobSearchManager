@@ -157,6 +157,32 @@ function serializeTargeting(model: Targeting): string {
   return lines.join('\n')
 }
 
+/** One-line summary of a targeting string for collapsed UI. */
+export function summarizeTargeting(value: string): { summary: string; count: number } {
+  const model = parseTargeting(value)
+  const parts: string[] = []
+  let count = 0
+  const emit = (label: string, tier: Tier) => {
+    const items = [
+      ...(tier.usWide ? ['US'] : []),
+      ...[...tier.states].sort(),
+      ...tier.places.split(';').map((p) => p.trim()).filter(Boolean),
+    ]
+    if (items.length) {
+      parts.push(`${label}: ${items.join(', ')}`)
+      count += items.length
+    }
+  }
+  emit('Remote', model.remote)
+  emit('Hybrid', model.hybrid)
+  emit('In-Person', model.onsite)
+  if (model.custom.trim()) {
+    parts.push('Custom')
+    count += 1
+  }
+  return { summary: parts.join(' · '), count }
+}
+
 // ── UI ─────────────────────────────────────────────────────────────────────
 
 const INPUT_CLASS =

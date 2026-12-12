@@ -7,7 +7,7 @@ import {
   SelectInput,
   TextField,
 } from './profile-fields'
-import { LocationTargets } from './location-targets'
+import { LocationTargets, summarizeTargeting } from './location-targets'
 
 interface ProfileForm {
   target_locations: string
@@ -274,6 +274,7 @@ export function ProfileCard() {
       .map((t) => t.trim())
       .filter((t) => t && !ROLE_PRESETS.some((p) => rolePresets.has(p.key) && p.match.test(t))),
   ]
+  const locationSummary = summarizeTargeting(form.target_locations)
 
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
@@ -352,11 +353,12 @@ export function ProfileCard() {
                 placeholder="comma-separated, e.g. boutique consulting"
               />
             </CollapsibleDrawer>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Locations
-              </p>
-              <p className="mt-0.5 mb-2 text-xs text-neutral-500">
+            <CollapsibleDrawer
+              title="Locations"
+              count={locationSummary.count}
+              summary={locationSummary.summary}
+            >
+              <p className="text-xs text-neutral-500">
                 Pick a work modality, then the states (and cities for
                 hybrid/in-person) you want. Custom text covers anything else.
               </p>
@@ -364,7 +366,7 @@ export function ProfileCard() {
                 value={form.target_locations}
                 onChange={set('target_locations')}
               />
-            </div>
+            </CollapsibleDrawer>
             <CollapsibleDrawer
               title="Role domains"
               count={selectedRoleLabels.length}
