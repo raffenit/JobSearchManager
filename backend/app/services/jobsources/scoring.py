@@ -18,6 +18,8 @@ import math
 import re
 from collections import Counter
 
+from app.services.jobsources.jobtext import core_text
+
 _TOKEN_RE = re.compile(r"[a-z][a-z0-9+#.]{3,}")
 
 _STOPWORDS = {
@@ -62,14 +64,16 @@ def significant_terms(text: str | None) -> set[str]:
 # score_version differs unless force=true.
 # v2: resume side now goes through clean_resume_text (contact/header/
 # date/org stripping) before embedding or keyword scoring.
-SCORE_VERSION = 2
+# v3: order-independent section-aware core_text (applied to keyword scoring
+# too) + less aggressive clean_resume_text preserving domain/skill lines.
+SCORE_VERSION = 3
 
 
 def corpus_df(descriptions: list[str | None]) -> dict[str, int]:
-    """Document frequency of each significant term across descriptions."""
+    """Document frequency of each significant term across core job text."""
     df: Counter[str] = Counter()
     for text in descriptions:
-        df.update(significant_terms(text))
+        df.update(significant_terms(core_text(text)))
     return dict(df)
 
 
@@ -91,7 +95,7 @@ def match_score(
     useful, just compressed. Pass df/n_docs from corpus_df() for the
     spread-out IDF-weighted score.
     """
-    job_terms = significant_terms(job_text)
+    job_terms = significant_terms(core_text(job_text))
     resume_terms = significant_terms(resume_text)
     if not job_terms or not resume_terms:
         return None
