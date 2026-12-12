@@ -132,6 +132,25 @@ class TestLocationOk:
         assert location_ok(None, _geo())
         assert location_ok("", _geo())
 
+    def test_place_match_rejects_other_states(self) -> None:
+        # "Arlington" is a DFW place (TX) — a Virginia Arlington must not
+        # pass on the city name alone.
+        geo = parse_target_locations(
+            "Remote: US\nHybrid: TX; DFW\nIn-Person: TX; DFW"
+        )
+        assert not location_ok("Arlington, Virginia, United States", geo)
+        assert not location_ok("Arlington, VA (Hybrid)", geo)
+        # Same city name in the targeted state still passes.
+        assert location_ok("Arlington, TX", geo)
+        # State-less locations can still match on place name.
+        assert location_ok("Arlington", geo)
+
+    def test_dc_not_washington_state(self) -> None:
+        geo = parse_target_locations("In-Person: TX; DFW")
+        # "Washington, DC" is the district, not Washington state.
+        assert not location_ok("Washington, DC", geo)
+        assert not location_ok("Washington, District of Columbia", geo)
+
     def test_is_remote(self) -> None:
         assert is_remote_location("Remote - Texas")
         assert not is_remote_location("Phoenix, AZ")

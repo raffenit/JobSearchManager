@@ -100,12 +100,12 @@ _AMBIGUOUS_CODES = {
 }
 
 
-def _state_in(text: str) -> str | None:
-    """Return the canonical state code found in text, or 'US'/'?'."""
+def _match_state(text: str) -> str | None:
+    """State name/code match, ignoring country mentions."""
     low = text.lower()
-    # Unrestricted remote markers win over state names.
-    if re.search(r"\b(united states|usa|u\.s\.a?\.?|remote\s*-?\s*us)\b", low):
-        return "US"
+    # DC before state names: "Washington, DC" must not read as Washington state.
+    if re.search(r"\bd\.?c\.?\b|district of columbia", low):
+        return "DC"
     # Check full state names first (longest match wins for multi-word names).
     for name in sorted(_STATE_CODES.values(), key=len, reverse=True):
         if re.search(rf"\b{re.escape(name)}\b", low):
@@ -119,6 +119,28 @@ def _state_in(text: str) -> str | None:
         elif re.search(rf"\b{code.lower()}\b", low):
             return code
     return None
+
+
+# Country phrases stripped before state-matching a job location —
+# "Arlington, Virginia, United States" must yield VA, not "US".
+_COUNTRY_RE = re.compile(
+    r"\b(united states of america|united states|u\.s\.a?\.?|usa|america)\b",
+    re.I,
+)
+
+
+def _location_state(location: str) -> str | None:
+    """US state named in a job location, or None when unspecified."""
+    return _match_state(_COUNTRY_RE.sub(" ", location))
+
+
+def _state_in(text: str) -> str | None:
+    """Return the canonical state code found in text, or 'US'/'?'."""
+    low = text.lower()
+    # Unrestricted remote markers win over state names.
+    if re.search(r"\b(united states|usa|u\.s\.a?\.?|remote\s*-?\s*us)\b", low):
+        return "US"
+    return _match_state(text)
 
 
 # Structured targeting sections emitted by the profile UI, e.g.
@@ -327,8 +349,12 @@ def location_ok(location: str | None, geo: GeoFilter) -> bool:
         # (or onsite — remote in a target state is a superset), or when the
         # profile allows remote anywhere in the US.
         return geo.remote_any or state in (geo.remote_states | geo.states)
+    # A bare place substring only counts when the location doesn't name a
+    # different US state — "Arlington, Virginia" must not match the DFW
+    # place "Arlington" (TX). State-ambiguous locations still match freely.
+    loc_state = _location_state(location)
     for place in geo.places:
-        if place in loc:
+        if place in loc and (loc_state is None or loc_state in geo.states):
             return True
     state = _state_in(location)
     return state is not None and state in geo.states
