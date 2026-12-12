@@ -21,6 +21,7 @@ __pycache__/
 .venv/
 venv/
 backend/.venv/
+.hypothesis/
 
 # Node (frontend/ also has its own .gitignore)
 node_modules/

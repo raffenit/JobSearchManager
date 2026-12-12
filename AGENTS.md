@@ -16,10 +16,30 @@ extend it.
 
 - Backend tests: `cd backend && .venv/bin/python -m pytest tests/ -q`
 - Backend dev: `cd backend && .venv/bin/uvicorn app.main:app --reload` (:8000)
+- Frontend tests: `cd frontend && npm test` (`npm run test:watch` for watch mode)
 - Frontend dev: `cd frontend && npm run dev` (:5173, proxies `/api` → :8000)
 - Frontend build/typecheck: `cd frontend && npm run build`
+- Frontend lint: `cd frontend && npm run lint`
 - Deploy: `./deploy.sh` (`CADDY_STYLE` in `.env`); pass-through compose args
   (`./deploy.sh ps`, `./deploy.sh logs -f jobsearch`)
+
+## Testing
+
+- **Backend (`pytest`)**: unit and FastAPI integration tests in `backend/tests/`.
+- **Backend property-based (`Hypothesis`)**: invariant tests in
+  `backend/tests/test_properties.py` — prefer adding properties here for pure
+  parsing, matching, and filtering logic (salary, seniority, location, HTML
+  stripping, Gmail rules).
+- **Frontend (`Vitest` + React Testing Library)**: `frontend/src/**/*.test.{ts,tsx}`
+  running in `jsdom` (`frontend/vite.config.ts`, `frontend/src/test/setup.ts`).
+- **Additional verification options** (not installed by default; add when
+  needed):
+  - **Frontend property-based**: `fast-check` (runs inside Vitest).
+  - **Mutation testing**: `mutmut` (Python backend) or
+    `@stryker-mutator/vitest-runner` (Vitest frontend).
+  - **E2E browser tests**: `Playwright` (for full SPA + API flows).
+- Keep test invariants independent of implementation details — do not weaken
+  an existing assertion or property test to make a code change pass.
 
 ## Conventions
 
