@@ -56,10 +56,11 @@ def suggest_application(
 # create pipeline entries. Deliberately narrower than _UPDATE_SUBJECT_RE:
 # a wrong auto-created app is worse than an unlinked thread.
 _CONFIRMATION_RE = re.compile(
-    r"application (?:received|confirmation|has been received|was received)|"
+    r"application (?:received|confirmation|receipt|has been received|"
+    r"was received|submitted)|"
     r"thank(?:s| you) for (?:your )?(?:application|interest|applying)|"
     r"taking the time to (?:apply|submit)|"
-    r"(?:successfully )?received your application",
+    r"(?:successfully )?(?:received|receipt of) your application",
     re.IGNORECASE,
 )
 
@@ -101,7 +102,7 @@ _ROLE_PATTERNS = (
 _SUBJECT_ROLE_RES = (
     # "Application Received for Principal Engineer Device Design"
     re.compile(
-        r"(?:application|confirmation)\s+(?:received|confirmation)\s+for\s+(.+)$",
+        r"(?:application|confirmation)\s+(?:received|confirmation|receipt|submitted)\s+for\s+(.+)$",
         re.IGNORECASE,
     ),
 )

@@ -277,3 +277,32 @@ class TestGmailMultiApplicationProperties:
             assert len(apps) == 1
             assert apps[0].kind == ApplicationKind.STAFFING
             assert thread.application_id == apps[0].id
+
+    def test_second_role_application_receipt_creates_second_application(self) -> None:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(engine)
+
+        with Session(engine) as session:
+            existing = Application(company="University of Texas at Dallas", role="Research Scientist")
+            session.add(existing)
+            session.commit()
+            existing_id = existing.id
+
+            msg = _raw_message(
+                "m2",
+                "t2",
+                "Careers <noreply@utdallas.edu>",
+                "Application Receipt for Bioinformatics Analyst",
+                "Position at University of Texas at Dallas.",
+            )
+            client = _FakeClient("t2", {"id": "t2", "messages": [msg]})
+            run_sync(session, client=client)
+
+            apps = list(session.exec(select(Application)).all())
+            thread = session.exec(select(Thread)).one()
+
+            assert len(apps) == 2
+            assert thread.application_id is not None
+            assert thread.application_id != existing_id
+            new_app = next(a for a in apps if a.id == thread.application_id)
+            assert new_app.role == "Bioinformatics Analyst"
