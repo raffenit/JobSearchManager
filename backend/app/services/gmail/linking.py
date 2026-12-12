@@ -16,10 +16,15 @@ from app.models import (
     Application,
     ApplicationStage,
     JobSource,
+    MailSource,
     TrackedOrg,
 )
 from app.services.gmail.client import ParsedMessage, extract_email_address
-from app.services.gmail.rules import normalize_company_name, sender_domain_labels
+from app.services.gmail.rules import (
+    classify_sender,
+    normalize_company_name,
+    sender_domain_labels,
+)
 
 
 def suggest_application(
@@ -394,7 +399,13 @@ def _company_candidates(company: str, applications: list[Application]) -> list[A
 def _sender_domain_company(
     from_header: str, applications: list[Application]
 ) -> str | None:
-    """Employer name from an existing application matching the sender domain."""
+    """Employer name from an existing application matching the sender domain.
+
+    Shared ATS / job-board domains (workday.com, greenhouse.io, etc.) send on
+    behalf of many employers and must not override display-name extraction.
+    """
+    if classify_sender(from_header) != MailSource.OTHER:
+        return None
     domain_labels = sender_domain_labels(from_header)
     if not domain_labels:
         return None

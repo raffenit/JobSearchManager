@@ -332,3 +332,31 @@ class TestGmailMultiApplicationProperties:
 
             assert len(apps) == 1
             assert thread.application_id == existing_id
+
+    def test_shared_ats_domain_does_not_override_display_company(self) -> None:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(engine)
+
+        with Session(engine) as session:
+            workday_app = Application(company="Workday", role="Software Engineer")
+            session.add(workday_app)
+            session.commit()
+            workday_id = workday_app.id
+
+            msg = _raw_message(
+                "m2",
+                "t2",
+                "Alcon Workday <alcon@workday.com>",
+                "Application Received for Research Scientist",
+                "We received your application for Research Scientist.",
+            )
+            client = _FakeClient("t2", {"id": "t2", "messages": [msg]})
+            run_sync(session, client=client)
+
+            apps = list(session.exec(select(Application)).all())
+            thread = session.exec(select(Thread)).one()
+
+            assert len(apps) == 2
+            assert thread.application_id != workday_id
+            new_app = next(a for a in apps if a.id == thread.application_id)
+            assert new_app.company == "Alcon"
