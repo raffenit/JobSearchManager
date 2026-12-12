@@ -6,6 +6,7 @@ import threading
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm.exc import StaleDataError
 from sqlmodel import Session, select
 
 from app.db import get_session
@@ -114,7 +115,22 @@ def score_listings(
     must not re-spend. `force=true` rescores everything. Embedding
     vectors are cached per description, so even a forced rescore only
     pays for new/changed text.
+
+    Retries once on StaleDataError: a listing deleted mid-run (e.g. a
+    bulk cleanup in another session) must not 500 the whole rescore.
     """
+    for attempt in range(2):
+        try:
+            return _score_listings(session, force=force)
+        except StaleDataError:
+            session.rollback()
+            if attempt:
+                raise
+            # Expunged objects are stale; detach everything and reload.
+            session.expunge_all()
+
+
+def _score_listings(session: Session, *, force: bool) -> dict:
     profile = session.exec(select(UserProfile)).first()
     from app.services.resume import clean_resume_text
 
