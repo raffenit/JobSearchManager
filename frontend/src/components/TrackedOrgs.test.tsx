@@ -67,6 +67,30 @@ describe('TrackedOrgs inline editing', () => {
     expect(onChanged).toHaveBeenCalled()
   })
 
+  it('creates a staffing entry when toggling an employer to staffing agency', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.updateTrackedOrg).mockResolvedValue({
+      ...initialOrg,
+      is_staffing: true,
+    })
+    render(<TrackedOrgs onChanged={vi.fn().mockResolvedValue(undefined)} />)
+
+    await user.click(screen.getByRole('button', { name: /companies of interest/i }))
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }))
+    await user.click(screen.getAllByRole('checkbox', { name: /staffing agency/i })[0])
+    await user.click(screen.getByRole('button', { name: /^save$/i }))
+
+    await waitFor(() => {
+      expect(api.createApplication).toHaveBeenCalledWith({
+        company: 'ECS',
+        role: 'Staffing',
+        source: 'direct',
+        stage: 'saved',
+        kind: 'staffing',
+      })
+    })
+  })
+
   it('cancels editing without saving', async () => {
     const user = userEvent.setup()
     render(<TrackedOrgs onChanged={vi.fn().mockResolvedValue(undefined)} />)

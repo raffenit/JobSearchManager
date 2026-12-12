@@ -219,6 +219,15 @@ export function TrackedOrgs({ onChanged }: TrackedOrgsProps) {
     setNotice(null)
     try {
       const updated = await api.updateTrackedOrg(org.id, patch)
+      if (!org.is_staffing && updated.is_staffing) {
+        await api.createApplication({
+          company: updated.name,
+          role: 'Staffing',
+          source: 'direct',
+          stage: 'saved',
+          kind: 'staffing',
+        })
+      }
       setEditingId(null)
       setNotice(`Updated ${updated.name} (${updated.domain})`)
       await Promise.all([load(), onChanged()])
