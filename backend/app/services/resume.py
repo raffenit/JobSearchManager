@@ -87,18 +87,23 @@ _HEADER_WORDS = {
     "interests", "languages", "training", "projects", "selected projects",
 }
 
-# Org-ish markers — a *segment* containing one is an employer/institution,
-# which never appears in a job posting's requirements text.
+# Pure legal/institutional org markers — avoid domain keywords like
+# "healthcare", "diagnostics", "laboratory", "biosciences", or bare "tech"
+# that carry real signal in candidate summaries, titles, and skills lines.
 _ORG_RE = re.compile(
-    r"\b(?:university|institute|inc\.?|llc|corp(?:oration)?|laborator(?:y|ies)|"
-    r"hospital|clinic|health\s?care|biosciences?|therapeutics?|"
-    r"diagnostics?|compan(?:y|ies)|co\.|group|partners|ventures|"
-    r"center|centre|foundation|association|academy|school|college|"
-    r"county|city\s+of|state\s+of|department|municipal|"
-    r"tech\b|hoa\b|(?-i:\bUT\s+[A-Z]))\b"
+    r"\b(?:university|institute|inc\.?|llc|corp(?:oration)?|"
+    r"compan(?:y|ies)|co\.|partners|ventures|"
+    r"foundation|association|academy|school|college|"
+    r"county|city\s+of|state\s+of|municipal|"
+    r"hoa\b|(?-i:\bUT\s+[A-Z])|(?-i:\b[A-Z][a-z]+\s+Tech\b))\b"
     r"|@",
     re.IGNORECASE,
 )
+
+# Prose lines (long summaries/paragraphs) should never be segment-stripped
+# as employer/date meta lines.
+_MAX_ORG_SEGMENT_LEN = 60
+_MAX_META_LINE_LEN = 120
 
 
 def _is_contact_segment(seg: str) -> bool:
@@ -107,26 +112,44 @@ def _is_contact_segment(seg: str) -> bool:
 
 
 def _is_header_line(line: str) -> bool:
-    stripped = line.strip().rstrip(":").strip().lower()
-    if stripped in _HEADER_WORDS:
+    stripped = line.strip().rstrip(":").strip()
+    if stripped.lower() in _HEADER_WORDS:
         return True
-    letters = [c for c in line if c.isalpha()]
+    # Only treat unknown ALL-CAPS lines as section headers when they look
+    # like short titles (<= 4 words, no commas/slashes/digits) so skill
+    # lists like "PYTHON, SQL, R, AWS" survive.
+    if (
+        len(stripped) > 40
+        or len(stripped.split()) > 4
+        or any(ch in stripped for ch in ",/|;0123456789")
+    ):
+        return False
+    letters = [c for c in stripped if c.isalpha()]
     return (
         4 <= len(letters)
         and sum(c.isupper() for c in letters) / len(letters) > 0.8
-        and len(line.strip()) <= 60
+    )
+
+
+def _is_org_segment(seg: str) -> bool:
+    return (
+        len(seg) <= _MAX_ORG_SEGMENT_LEN
+        and not seg.endswith(".")
+        and bool(_ORG_RE.search(seg))
     )
 
 
 def _clean_meta_line(line: str) -> str | None:
-    """Strip date/location/org segments from non-bullet meta lines.
+    """Strip date/location/org segments from short non-bullet meta lines.
 
-    Resume meta lines look like "Org • Role • City, ST • dates". Job
-    postings contain none of those, so only content-bearing segments
-    (role titles, project names) survive.
+    Resume meta lines look like "Org • Role • City, ST • dates". Long prose
+    lines (summaries, paragraphs) only have embedded date ranges stripped so
+    domain content isn't accidentally deleted.
     """
     line = _DATE_RANGE_RE.sub("", line)
     line = _YEAR_RANGE_RE.sub("", line)
+    if len(line.strip()) > _MAX_META_LINE_LEN and not _SEGMENT_SPLIT_RE.search(line):
+        return line.strip() or None
     kept = []
     for seg in _SEGMENT_SPLIT_RE.split(line):
         seg = seg.strip(" -–—:;,.•|")
@@ -135,7 +158,7 @@ def _clean_meta_line(line: str) -> str | None:
             or _is_contact_segment(seg)
             or _DATE_ONLY_RE.match(seg)
             or _CITY_STATE_RE.match(seg)
-            or _ORG_RE.search(seg)
+            or _is_org_segment(seg)
         ):
             continue
         kept.append(seg)
