@@ -42,7 +42,7 @@
 | Compose (app only) | `docker-compose.yml` — external `media-network`, `./data:/data` |
 | Compose (bundled Caddy) | `docker-compose.standalone.yml` |
 | Caddy route | `caddy/Caddyfile` — `:3020 → jobsearch-manager:3020` |
-| Deploy dispatch | `deploy.sh` — `CADDY_STYLE=STANDALONE\|EXTERNAL` |
+| Deploy dispatch | `deploy.sh` — `CADDY_STYLE` is `STANDALONE` or `EXTERNAL` |
 | Env template | `.env.example` |
 | LLM prompt library | `prompts/*.md` |
 | Legacy CLI (reference) | `archive/legacy-cli/` |
