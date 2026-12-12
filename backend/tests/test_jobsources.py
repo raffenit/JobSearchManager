@@ -420,3 +420,109 @@ class TestHtmlToText:
 
         assert html_to_text(None) == ""
         assert html_to_text("") == ""
+
+
+class TestDiscoveryKeywordBlacklist:
+    def test_poll_org_hard_drops_blacklisted_titles_before_llm(
+        self, session: Session, monkeypatch
+    ) -> None:
+        from app.models import UserProfile
+        from app.services.jobsources.base import JobPosting
+
+        session.add(
+            UserProfile(
+                email="user@example.com",
+                role_domains="data scientist, research scientist",
+                excluded_keywords="intern, sales",
+            )
+        )
+        org = TrackedOrg(
+            name="Acme",
+            domain="acme.com",
+            careers_url="https://boards.greenhouse.io/acme",
+        )
+        session.add(org)
+        session.commit()
+
+        class FakeAdapter:
+            name = "greenhouse"
+
+            def fetch(self, url, client=None):
+                return [
+                    JobPosting(
+                        external_id="1",
+                        title="Data Scientist Intern",
+                        url="https://boards.greenhouse.io/acme/jobs/1",
+                    ),
+                    JobPosting(
+                        external_id="2",
+                        title="Enterprise Sales Representative",
+                        url="https://boards.greenhouse.io/acme/jobs/2",
+                    ),
+                    JobPosting(
+                        external_id="3",
+                        title="Senior Data Scientist",
+                        url="https://boards.greenhouse.io/acme/jobs/3",
+                    ),
+                ]
+
+        llm_calls: list[list[tuple[str, str]]] = []
+        monkeypatch.setattr(poller, "detect_adapter", lambda url: FakeAdapter())
+        monkeypatch.setattr(
+            poller,
+            "llm_role_filter",
+            lambda items, domains: (llm_calls.append(items), [True] * len(items))[1],
+        )
+
+        stats = poller.poll_org(session, org)
+        assert stats.fetched == 3
+        assert stats.new == 1
+        assert stats.filtered == 2
+        assert llm_calls == []
+        rows = session.exec(select(JobListing)).all()
+        assert [r.title for r in rows] == ["Senior Data Scientist"]
+
+    def test_profile_save_filters_existing_new_listings_only(
+        self, session: Session
+    ) -> None:
+        from app.api.profile import upsert_profile
+        from app.models import ListingStatus, ProfileUpdate
+
+        new_intern = JobListing(
+            source="greenhouse",
+            external_id="a1",
+            title="Bioinformatics Intern",
+            company="Acme",
+            url="https://example.com/1",
+            status=ListingStatus.NEW,
+        )
+        saved_intern = JobListing(
+            source="greenhouse",
+            external_id="a2",
+            title="Research Intern",
+            company="Acme",
+            url="https://example.com/2",
+            status=ListingStatus.SAVED,
+        )
+        new_keep = JobListing(
+            source="greenhouse",
+            external_id="a3",
+            title="Internal Systems Scientist",
+            company="Acme",
+            url="https://example.com/3",
+            status=ListingStatus.NEW,
+        )
+        session.add_all([new_intern, saved_intern, new_keep])
+        session.commit()
+
+        upsert_profile(
+            ProfileUpdate(email="user@example.com", excluded_keywords="intern"),
+            session=session,
+        )
+        session.refresh(new_intern)
+        session.refresh(saved_intern)
+        session.refresh(new_keep)
+
+        assert new_intern.status == ListingStatus.FILTERED
+        assert saved_intern.status == ListingStatus.SAVED
+        assert new_keep.status == ListingStatus.NEW

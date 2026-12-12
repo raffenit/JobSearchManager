@@ -6,6 +6,7 @@ import { LocationTargets } from './location-targets'
 interface ProfileForm {
   target_locations: string
   role_domains: string
+  excluded_keywords: string
   notes: string
   full_name: string
   phone: string
@@ -16,6 +17,7 @@ interface ProfileForm {
 const EMPTY: ProfileForm = {
   target_locations: '',
   role_domains: '',
+  excluded_keywords: '',
   notes: '',
   full_name: '',
   phone: '',
@@ -146,6 +148,7 @@ export function ProfileCard() {
         setForm({
           target_locations: profile.target_locations ?? '',
           role_domains: profile.role_domains ?? '',
+          excluded_keywords: profile.excluded_keywords ?? '',
           notes: profile.notes ?? '',
           full_name: profile.full_name ?? '',
           phone: profile.phone ?? '',
@@ -229,6 +232,7 @@ export function ProfileCard() {
       const profile = await api.saveProfile({
         target_locations: form.target_locations || null,
         role_domains: roles || null,
+        excluded_keywords: form.excluded_keywords || null,
         company_size_pref: companySizesAll.length ? companySizesAll.join(', ') : null,
         employment_types: employment.length ? employment.join(', ') : null,
         notes: form.notes || null,
@@ -350,6 +354,14 @@ export function ProfileCard() {
                   value={form.role_domains}
                   onChange={set('role_domains')}
                   placeholder="comma-separated phrases the matcher should know"
+                />
+              </div>
+              <div className="mt-2">
+                <TextField
+                  label="Keyword blacklist (exclude from discovery)"
+                  value={form.excluded_keywords}
+                  onChange={set('excluded_keywords')}
+                  placeholder="comma-separated title keywords to skip, e.g. intern, sales, nurse, clearance"
                 />
               </div>
             </div>

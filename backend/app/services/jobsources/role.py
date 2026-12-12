@@ -103,3 +103,55 @@ def role_match(title: str | None, rf: RoleFilter) -> bool | None:
         and any(_tok_match(kt, tt) for kt in rf.tokens)
     }
     return len(matched_title_tokens) >= 2
+
+
+def parse_excluded_keywords(text: str | None) -> list[tuple[str, ...]]:
+    """Parse comma/semicolon/newline-separated discovery blacklist phrases."""
+    if not text:
+        return []
+    phrases: list[tuple[str, ...]] = []
+    for raw in re.split(r"[,;\n]+", text):
+        toks = tuple(t for t in _TOKEN_RE.findall(raw.lower()) if len(t) > 1)
+        if toks:
+            phrases.append(toks)
+    return phrases
+
+
+def _blacklist_tok_match(keyword: str, title_token: str) -> bool:
+    """Exact token match plus simple English inflections.
+
+    Deliberately stricter than ``_tok_match``: arbitrary prefix matching would
+    let a blacklist entry like "intern" drop "Internal Systems Engineer".
+    """
+    if keyword == title_token:
+        return True
+    if len(keyword) < 3:
+        return False
+    if title_token in (
+        f"{keyword}s",
+        f"{keyword}es",
+        f"{keyword}ed",
+        f"{keyword}ing",
+    ):
+        return True
+    if keyword.endswith("y") and title_token == f"{keyword[:-1]}ies":
+        return True
+    return False
+
+
+def is_excluded_title(
+    title: str | None, excluded: list[tuple[str, ...]]
+) -> bool:
+    """True when ``title`` matches any blacklisted keyword or phrase."""
+    if not excluded or not title:
+        return False
+    title_tokens = _TOKEN_RE.findall(title.lower())
+    if not title_tokens:
+        return False
+    return any(
+        all(
+            any(_blacklist_tok_match(kt, tt) for tt in title_tokens)
+            for kt in phrase
+        )
+        for phrase in excluded
+    )
